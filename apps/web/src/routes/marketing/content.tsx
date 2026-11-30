@@ -1,5 +1,5 @@
 import { CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, istDay, type ContentStatus } from "@pinnacle/shared";
-import { Button, cn, Input, Segmented, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
+import { Button, cn, Input, Segmented, Select, Sheet, Textarea, toast, confirmDialog } from "@pinnacle/ui";
 import { CalendarDays, ChevronLeft, ChevronRight, Columns3, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { addContent, monthOf, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
@@ -243,7 +243,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd }: { c
               {cols.map((col) => <td key={col.key} className="px-1 py-1">{render(col, c, i)}</td>)}
               <td className="px-1 py-1 whitespace-nowrap">
                 <Button size="icon-sm" variant="ghost" aria-label={`Open ${c.title}`} onClick={() => onOpen(c.id)}><Pencil strokeWidth={1.5} /></Button>
-                {canDelete && <Button size="icon-sm" variant="ghost" aria-label={`Delete ${c.title}`} onClick={() => window.confirm(`Delete “${c.title}”? This can't be undone.`) && removeContent(c.id)}><Trash2 strokeWidth={1.5} /></Button>}
+                {canDelete && <Button size="icon-sm" variant="ghost" aria-label={`Delete ${c.title}`} onClick={async () => (await confirmPost(c.title)) && removeContent(c.id)}><Trash2 strokeWidth={1.5} /></Button>}
               </td>
             </tr>
           ))}
@@ -401,8 +401,8 @@ function ContentForm({ item: c, canEdit, canDelete, onDeleted }: { item: Content
         <Textarea rows={6} defaultValue={c.caption ?? ""} onBlur={(e) => e.target.value.trim() !== (c.caption ?? "") && updateContent(c.id, { caption: e.target.value.trim() || undefined })} />
       </label>
       {canDelete && (
-        <Button variant="ghost" className="self-start text-risk" onClick={() => {
-          if (!window.confirm(`Delete “${c.title}”? This can't be undone.`)) return;
+        <Button variant="ghost" className="self-start text-risk" onClick={async () => {
+          if (!(await confirmPost(c.title))) return;
           removeContent(c.id);
           onDeleted();
         }}>
@@ -412,3 +412,11 @@ function ContentForm({ item: c, canEdit, canDelete, onDeleted }: { item: Content
     </fieldset>
   );
 }
+
+/** Asks before a post leaves the content plan. */
+const confirmPost = (title: string) =>
+  confirmDialog({
+    title: `Delete “${title}”?`,
+    body: <p className="m-0">This removes the post from the content plan — its dates, status, caption and link go with it. <b className="text-risk">This can't be undone.</b></p>,
+    confirm: "Delete post",
+  });

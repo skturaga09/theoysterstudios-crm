@@ -26,7 +26,7 @@ import {
   type ProjectStatus,
   type TaskStatus,
 } from "@pinnacle/shared";
-import { Avatar, Button, Checkbox, cn, Input, Pill, Segmented, Select, StrikeText, Textarea, toast } from "@pinnacle/ui";
+import { Avatar, Button, Checkbox, cn, Input, Pill, Segmented, Select, StrikeText, Textarea, toast, confirmDialog } from "@pinnacle/ui";
 import { ArrowLeft, ChevronDown, ExternalLink, FolderKanban, FolderPlus, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -81,7 +81,17 @@ function DeleteProject({ p, taskCount }: { p: Project; taskCount: number }) {
       aria-label="Delete project"
       title="Delete project"
       onClick={async () => {
-        if (!window.confirm(`Delete “${p.name}”? Its ${taskCount} checklist ${taskCount === 1 ? "task" : "tasks"} and the client's portal link go too. The lead, quotations and invoices stay. This can't be undone.`)) return;
+        const sure = await confirmDialog({
+          title: `Delete “${p.name}”?`,
+          body: (
+            <>
+              <p className="m-0">This permanently removes the project, its {taskCount} checklist {taskCount === 1 ? "task" : "tasks"} and the client's portal link.</p>
+              <p className="m-0 mt-2">The lead, quotations and invoices stay. <b className="text-risk">This can't be undone.</b></p>
+            </>
+          ),
+          confirm: "Delete project",
+        });
+        if (!sure) return;
         try {
           if (!IS_DEMO) await api(`/projects/${p.id}`, { method: "DELETE" });
           useCrm.setState((s) => ({ projects: s.projects.filter((x) => x.id !== p.id), tasks: s.tasks.filter((t) => t.projectId !== p.id) }));

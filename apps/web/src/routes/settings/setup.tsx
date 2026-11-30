@@ -1,4 +1,4 @@
-import { Button, cn, Input, toast } from "@pinnacle/ui";
+import { Button, cn, Input, toast, confirmDialog } from "@pinnacle/ui";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { fmtAgo } from "@pinnacle/shared";
@@ -536,7 +536,7 @@ export function LeadAdsSetup({ state, connected, pageName, onChanged }: { state:
         </div>
         {connected && (
           <Button type="button" variant="ghost" size="sm" className="self-start" onClick={async () => {
-            if (!window.confirm("Disconnect Lead Ads? New leads stop arriving. Leads already in Inbox stay.")) return;
+            if (!(await confirmDialog({ title: "Disconnect Lead Ads?", body: "New leads from your Facebook and Instagram forms stop arriving. Leads already in Inbox stay.", confirm: "Disconnect" }))) return;
             await api("/integrations/leadads/disconnect", { method: "POST" }).catch((err: Error) => toast(err.message));
             onChanged();
           }}>Disconnect</Button>
