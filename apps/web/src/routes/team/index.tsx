@@ -1,11 +1,12 @@
 import { formatFull, istDay, parseRupees } from "@pinnacle/shared";
 import { ID_TYPES } from "@pinnacle/shared/schemas";
 import { Avatar, Button, Input, Pill, Segmented, Select, Sheet, Table, TBody, TD, TH, THead, toast, TR } from "@pinnacle/ui";
-import { Plus, UserRound } from "lucide-react";
+import { FileText, Plus, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { AmountInput } from "../../components/amount-input";
 import { EmptyState } from "../../components/empty-state";
+import { StaffDocuments } from "../../components/staff-documents";
 import { PageHeader } from "../../components/page-header";
 import { addExpense } from "../../data/finance";
 import { loadPeople, saveFreelancer, setSalary, usePeople } from "../../data/people";
@@ -125,14 +126,15 @@ function FreelancerForm({ f, onDone }: { f?: Freelancer; onDone?: () => void }) 
       <Input aria-label="Phone" placeholder="Phone, e.g. +91 98450 11223" value={draft.phone} onChange={put("phone")} />
       <Input aria-label="Skill" list="freelancer-skills" placeholder="Photographer, cinematographer…" value={draft.skill} onChange={put("skill")} />
       <datalist id="freelancer-skills">{["Photographer", "Candid photographer", "Cinematographer", "Drone operator", "Editor", "Album designer"].map((x) => <option key={x} value={x} />)}</datalist>
-      <span className="flex gap-2">
+      {/* Older entries keep their single ID here; new ones use Documents & payment details below. */}
+      {(f?.idType || f?.idNumber) && <span className="flex gap-2">
         <Select aria-label="ID type" value={draft.idType} onChange={put("idType")} className="w-[150px]">
           <option value="">ID type…</option>
           {ID_TYPES.map((x) => <option key={x} value={x}>{x}</option>)}
         </Select>
         <Input aria-label="ID number" placeholder="ID number" value={draft.idNumber} onChange={put("idNumber")} className="flex-1 font-mono" />
-      </span>
-      <Input aria-label="Notes" placeholder="Notes (rates, bank details are kept elsewhere)" value={draft.notes} onChange={put("notes")} className="sm:col-span-2" />
+      </span>}
+      <Input aria-label="Notes" placeholder="Notes (rates, availability…)" value={draft.notes} onChange={put("notes")} className="sm:col-span-2" />
       <span className="flex gap-2 sm:col-span-2">
         <Button type="submit" variant="ink" size="sm">{f ? "Save" : "Add freelancer"}</Button>
         {onDone && <Button type="button" variant="ghost" size="sm" onClick={onDone}>Cancel</Button>}
@@ -155,6 +157,8 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
           <dt className="text-ink-3">ID</dt><dd className="m-0">{f.idType ? `${f.idType} ${f.idNumber ?? ""}` : "—"}</dd>
         </dl>
       )}
+
+      {canPay && <StaffDocuments who={{ kind: "freelancer", id: f.id }} name={f.name} />}
 
       <section>
         <h3 className="t-eyebrow m-0 mb-2 text-ink-3">Projects · {l.projects.length}</h3>
@@ -221,6 +225,8 @@ function Salaries() {
   const team = [...s.members].sort((a, b) => a.name.localeCompare(b.name));
   const payroll = team.reduce((n, m) => n + (salaries[m.id] ?? 0), 0);
   const paid = team.reduce((n, m) => n + (paidFor(m.id)?.amountPaise ?? 0), 0);
+  const [docsFor, setDocsFor] = useState<string>();
+  const docsMember = team.find((m) => m.id === docsFor);
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-4">
@@ -230,7 +236,7 @@ function Salaries() {
         <span className="t-dense text-ink-2">Payroll <b className="font-mono text-ink">{formatFull(payroll)}</b> · paid <b className="font-mono text-ok">{formatFull(paid)}</b> · pending <b className="font-mono text-risk">{formatFull(Math.max(0, payroll - paid))}</b></span>
       </div>
       <Table>
-        <THead><TR><TH>Team member</TH><TH>Monthly salary</TH><TH>{monthLabel(month)}</TH></TR></THead>
+        <THead><TR><TH>Team member</TH><TH>Monthly salary</TH><TH>{monthLabel(month)}</TH><TH>Documents</TH></TR></THead>
         <TBody>
           {team.map((m) => {
             const done = paidFor(m.id);
@@ -256,12 +262,16 @@ function Salaries() {
                     <span className="t-meta text-ink-3">Set a salary first</span>
                   )}
                 </TD>
+                <TD><Button size="sm" variant="ghost" onClick={() => setDocsFor(m.id)}><FileText strokeWidth={1.5} /> KYC & bank</Button></TD>
               </TR>
             );
           })}
         </TBody>
       </Table>
-      <p className="t-meta mt-3 text-ink-3">Salaries are seen only by owners and Finance. Each payment is saved as a Salary expense, so it counts in Profit &amp; loss.</p>
+      <Sheet open={!!docsMember} onOpenChange={(o) => !o && setDocsFor(undefined)} eyebrow={docsMember?.title || "Team member"} title={docsMember?.name ?? ""}>
+        {docsMember && <StaffDocuments who={{ kind: "member", id: docsMember.id }} name={docsMember.name} />}
+      </Sheet>
+      <p className="t-meta mt-3 text-ink-3">Salaries, KYC and bank details are seen only by owners and Finance. Each payment is saved as a Salary expense, so it counts in Profit &amp; loss.</p>
     </>
   );
 }

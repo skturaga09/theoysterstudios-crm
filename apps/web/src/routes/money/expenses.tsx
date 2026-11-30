@@ -157,11 +157,17 @@ function AddExpense() {
   const [f, setF] = useState(blank);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const clientName = (id: string) => companies.find((c) => c.id === id)?.name ?? "";
-  // Projects of the chosen client (and, for a freelancer, the ones they're on), named with their client:
-  // project names repeat ("Wedding", "Rebrand"), so a bare name sent payments to the wrong client.
+  // Every service (project) of the chosen client, named with their client: project names repeat ("Wedding",
+  // "Rebrand"), so a bare name sent payments to the wrong client. A chosen freelancer's own projects come first,
+  // but the others stay — hiding them left the list empty for a client they weren't crewed on yet.
+  const onCrew = (p: (typeof projects)[number]) => !!f.freelancerId && p.crew.some((c) => c.freelancerId === f.freelancerId);
   const projectOptions = projects
-    .filter((p) => p.business === f.business && (!f.companyId || p.companyId === f.companyId) && (!f.freelancerId || p.crew.some((c) => c.freelancerId === f.freelancerId)))
-    .sort((a, b) => clientName(a.companyId).localeCompare(clientName(b.companyId)));
+    .filter((p) => p.business === f.business && (!f.companyId || p.companyId === f.companyId))
+    .sort((a, b) => Number(onCrew(b)) - Number(onCrew(a)) || clientName(a.companyId).localeCompare(clientName(b.companyId)) || a.name.localeCompare(b.name));
+  const service = (p: (typeof projects)[number]) => {
+    const d = deals.find((x) => x.id === p.dealId);
+    return d && (d.service || d.title) !== p.name ? ` · ${d.service || d.title}` : "";
+  };
   // Only confirmed clients (a booking confirmed or a project running), split by business, A–Z.
   const confirmedIn = (b: Business) => {
     const ids = new Set([...projects.filter((p) => p.business === b).map((p) => p.companyId), ...deals.filter((d) => d.stage === "won" && (d.business ?? "photography") === b).map((d) => d.companyId)]);
@@ -231,7 +237,7 @@ function AddExpense() {
       </Select>
       <Select aria-label="Project" value={f.projectId} onChange={(e) => set({ projectId: e.target.value, companyId: projects.find((p) => p.id === e.target.value)?.companyId ?? f.companyId })} className="col-span-2 md:col-span-3">
         <option value="">No project (overheads)</option>
-        {projectOptions.map((p) => <option key={p.id} value={p.id}>{clientName(p.companyId)} · {p.name}</option>)}
+        {projectOptions.map((p) => <option key={p.id} value={p.id}>{f.companyId ? "" : `${clientName(p.companyId)} · `}{p.name}{service(p)}{onCrew(p) ? " · on their crew" : ""}</option>)}
       </Select>
       <Input aria-label="Receipt link" placeholder="Receipt link (Drive)" value={f.receiptUrl} onChange={(e) => set({ receiptUrl: e.target.value })} className="col-span-2 md:col-span-5" />
       <Button type="submit" variant="ink">Add expense</Button>

@@ -40,6 +40,8 @@ import {
   WORKSPACE_FIELDS,
   UpdateFreelancerSchema,
   SalarySchema,
+  StaffDetailsSchema,
+  StaffFileSchema,
   UpdateExpenseSchema,
   CreateProjectSchema,
   UpdateProjectSchema,
@@ -56,6 +58,7 @@ import { handleWhatsAppWebhook, sendReminder, sendText, type WhatsAppKeys } from
 import { feedFor, toIcs } from "./calendar";
 import { portalView, type PortalLink } from "./portal";
 import { deletePhoto, fromDataUrl, savePhoto, type Photo } from "./photos";
+import { deleteStaffFiles, readStaffFile, saveStaffFile, type StaffFile } from "./staff";
 import { connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
 import { createCreditNote, createInvoice, financialYear, nextNumber } from "./invoices";
 import { createDriveFolder, shareWithDomain, exchangeGoogleCode, googleAccessToken, googleAuthorizeUrl, revokeGoogle, scheduleMeet, syncGoogle, type CalendarEvent, type GoogleAccount } from "./google";
@@ -1467,6 +1470,11 @@ export function buildApp({
       if (typeof next.idNumber === "string" && next.idNumber.startsWith("•")) delete next.idNumber;
       return undefined;
     },
+    // Their KYC details and documents go with them.
+    afterDelete: async (f) => {
+      await db.collection<Doc>("staffDetails").deleteOne({ _id: `freelancer:${f._id}` });
+      await deleteStaffFiles(db, { staffId: `freelancer:${f._id}` });
+    },
   });
 
   /* ---------- Salaries (owners and Finance): a monthly amount per team member; payments are Salary expenses ---------- */
@@ -1478,6 +1486,54 @@ export function buildApp({
     await salaries.updateOne({ _id: req.params.memberId }, { $set: { monthlyPaise, updatedAt: now() } }, { upsert: true });
     return { memberId: req.params.memberId, monthlyPaise };
   });
+
+  /* ---------- Staff documents (owners and Finance): KYC numbers, bank/UPI details and ID proofs, viewed in the CRM ---------- */
+  type StaffParams = { kind: string; id: string };
+  const staffDetails = db.collection<Doc>("staffDetails");
+  const staffFiles = db.collection<StaffFile>("staffFiles");
+  /** "freelancer:<id>" or "member:<id>" for someone who exists; undefined otherwise. */
+  const staffKey = async ({ kind, id }: StaffParams) => {
+    const col = kind === "freelancer" ? "freelancers" : kind === "member" ? "members" : undefined;
+    return col && (await db.collection<Doc>(col).countDocuments({ _id: id }, { limit: 1 })) ? `${kind}:${id}` : undefined;
+  };
+  const fileOut = ({ _id, staffId: _s, chunks: _c, ...f }: StaffFile) => ({ id: _id, ...f });
+  app.get<{ Params: StaffParams }>("/staff/:kind/:id", { preHandler: mayChange("finance", false) }, async (req, reply) => {
+    const key = await staffKey(req.params);
+    if (!key) return reply.code(404).send({ error: "Not found" });
+    const { _id, ...details } = (await staffDetails.findOne({ _id: key })) ?? { _id: key };
+    const files = await staffFiles.find({ staffId: key }).sort({ uploadedAt: -1 }).toArray();
+    return { details, files: files.map(fileOut) };
+  });
+  app.put<{ Params: StaffParams }>("/staff/:kind/:id", { preHandler: mayChange("finance", false) }, async (req, reply) => {
+    const body = StaffDetailsSchema.parse(req.body);
+    const key = await staffKey(req.params);
+    if (!key) return reply.code(404).send({ error: "Not found" });
+    // "" clears a field.
+    const set = Object.fromEntries(Object.entries(body).filter(([, v]) => v));
+    const unset = Object.fromEntries(Object.entries(body).filter(([, v]) => v === "").map(([k]) => [k, true as const]));
+    const saved = (await staffDetails.findOneAndUpdate({ _id: key }, { $set: { ...set, updatedAt: now(), updatedBy: req.member._id }, ...(Object.keys(unset).length && { $unset: unset }) }, { upsert: true, returnDocument: "after" }))!;
+    const { _id, ...details } = saved;
+    return details;
+  });
+  app.post<{ Params: StaffParams }>("/staff/:kind/:id/files", { preHandler: mayChange("finance", false), bodyLimit: 8_000_000 }, async (req, reply) => {
+    const { kind, name, data } = StaffFileSchema.parse(req.body);
+    const key = await staffKey(req.params);
+    if (!key) return reply.code(404).send({ error: "Not found" });
+    try {
+      return reply.code(201).send(fileOut(await saveStaffFile(db, { staffId: key, kind, name, uploadedBy: req.member._id }, Buffer.from(data, "base64"))));
+    } catch (e) {
+      return reply.code(422).send({ error: (e as Error).message });
+    }
+  });
+  // The file itself, only to a signed-in owner or Finance; never cached, never guessed from its name.
+  app.get<{ Params: { file: string } }>("/staff/files/:file", { preHandler: mayChange("finance", false) }, async (req, reply) => {
+    const file = await staffFiles.findOne({ _id: req.params.file });
+    if (!file) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", file.type).header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").header("content-disposition", "inline").send(await readStaffFile(db, file));
+  });
+  app.delete<{ Params: { file: string } }>("/staff/files/:file", { preHandler: mayChange("finance", false) }, async (req, reply) =>
+    (await deleteStaffFiles(db, { _id: req.params.file })) ? reply.code(204).send() : reply.code(404).send({ error: "Not found" }),
+  );
 
   /* ---------- Import (admins): CSV rows already mapped to field names ---------- */
   type Skipped = { row: number; reason: string };

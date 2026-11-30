@@ -459,5 +459,29 @@ export const CreateFreelancerSchema = z.object({
   notes: optionalText(1000),
 });
 export const UpdateFreelancerSchema = patchOf(CreateFreelancerSchema);
+/**
+ * KYC details of a freelancer or team member (owners and Finance only). Aadhaar keeps just the last 4 digits:
+ * UIDAI rules don't let a business store full Aadhaar numbers — upload the masked Aadhaar from DigiLocker instead.
+ */
+const blankable = <T extends z.ZodTypeAny>(t: T) => z.union([t, z.literal("")]).optional();
+export const StaffDetailsSchema = z.object({
+  pan: blankable(z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "PAN looks like ABCDE1234F")),
+  aadhaarLast4: blankable(z.string().trim().regex(/^\d{4}$/, "Only the last 4 digits of the Aadhaar")),
+  passportNumber: blankable(z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6,12}$/, "Check the passport number")),
+  passportExpiry: blankable(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date")),
+  bankHolder: blankable(z.string().trim().max(80)),
+  bankAccount: blankable(z.string().trim().regex(/^\d{9,18}$/, "Account numbers are 9 to 18 digits")),
+  bankIfsc: blankable(z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks like HDFC0001234")),
+  bankName: blankable(z.string().trim().max(80)),
+  upiId: blankable(z.string().trim().regex(/^[\w.-]{2,256}@[a-zA-Z]{2,64}$/, "UPI IDs look like name@okhdfcbank")),
+});
+export const STAFF_DOC_KINDS = ["PAN card", "Aadhaar (masked)", "Passport", "Bank proof", "Other"] as const;
+export const StaffFileSchema = z.object({
+  kind: z.enum(STAFF_DOC_KINDS),
+  name: z.string().trim().min(1).max(120),
+  /** The file, base64 (PDF, JPEG, PNG or WebP, up to 5 MB). */
+  data: z.string().min(1).max(7_000_000),
+});
+
 /** A team member's monthly salary (owners and Finance only). */
 export const SalarySchema = z.object({ monthlyPaise: z.number().int().nonnegative() });

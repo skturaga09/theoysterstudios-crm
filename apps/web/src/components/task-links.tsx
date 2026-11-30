@@ -8,8 +8,9 @@ import { useCrm } from "../data/store";
 import type { Task } from "../data/types";
 
 /** Shows a link inside the CRM: a Drive / YouTube / Vimeo / Instagram player, an image or a video, full screen. */
-export function LinkViewer({ url, label, onClose }: { url?: string; label?: string; onClose: () => void }) {
-  const e = url ? embedOf(url) : undefined;
+/** `as` shows a file the CRM fetched itself (a blob: address) as an image or a PDF page, without guessing from the link. */
+export function LinkViewer({ url, label, onClose, as }: { url?: string; label?: string; onClose: () => void; as?: "image" | "frame" }) {
+  const e = url ? (as ? { kind: as, src: url, source: "" } : embedOf(url)) : undefined;
   useEffect(() => {
     if (!url) return;
     const key = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();

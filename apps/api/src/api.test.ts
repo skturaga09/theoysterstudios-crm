@@ -96,7 +96,7 @@ beforeAll(async () => {
   // TEST_MONGODB_URI runs the suite against a real (throwaway!) Firestore database; it writes test data.
   const uri = process.env.TEST_MONGODB_URI ?? (rs = await MongoMemoryReplSet.create({ replSet: { count: 1 } })).getUri();
   const { client, db } = await connect(uri);
-  if (process.env.TEST_MONGODB_URI) await Promise.all(["companies", "contacts", "deals", "invoices", "counters", "members", "workspace", "tasks", "activities", "routing", "creditNotes", "setup", "integrations", "conversations", "seenMessages", "googleAccounts", "pipelines", "projects", "templates", "quotes", "expenses", "financeSettings", "notifications", "notificationPreferences", "calendarFeeds", "portalLinks", "signLinks", "photos", "freelancers", "salaries", "content"].map((c) => db.collection(c).deleteMany({})));
+  if (process.env.TEST_MONGODB_URI) await Promise.all(["companies", "contacts", "deals", "invoices", "counters", "members", "workspace", "tasks", "activities", "routing", "creditNotes", "setup", "integrations", "conversations", "seenMessages", "googleAccounts", "pipelines", "projects", "templates", "quotes", "expenses", "financeSettings", "notifications", "notificationPreferences", "calendarFeeds", "portalLinks", "signLinks", "photos", "freelancers", "salaries", "content", "staffDetails", "staffFiles", "staffFileChunks"].map((c) => db.collection(c).deleteMany({})));
   await ensureAdmin(db, ADMIN);
   deps = { db, client, supportEmails: [SUPPORT] };
   app = buildApp({ ...deps, verify, fetch: fakeGoogle });
@@ -605,6 +605,33 @@ describe("api", () => {
     expect((await call("GET", "/salaries")).json()).toContainEqual({ memberId: pm.id, monthlyPaise: 45_000_00 });
     expect((await call("GET", "/salaries", undefined, "ok:pm1@gmail.com")).statusCode).toBe(403);
     expect((await call("PUT", "/salaries/nobody", { monthlyPaise: 1 })).statusCode).toBe(404);
+
+    // Staff documents: owners and Finance keep KYC details and ID proofs; nobody else sees them.
+    const kyc = { pan: "abcde1234f", aadhaarLast4: "9012", bankAccount: "123456789012", bankIfsc: "hdfc0001234", upiId: "aniketh@okhdfcbank" };
+    expect((await call("PUT", `/staff/freelancer/${f.id}`, kyc, "ok:pm1@gmail.com")).statusCode).toBe(403);
+    expect((await call("PUT", `/staff/freelancer/${f.id}`, { aadhaarLast4: "123456789012" })).statusCode).toBe(400); // never a full Aadhaar
+    expect((await call("PUT", `/staff/freelancer/${f.id}`, { pan: "NOTAPAN" })).statusCode).toBe(400);
+    expect((await call("PUT", `/staff/freelancer/${f.id}`, kyc, "ok:fin1@gmail.com")).json()).toMatchObject({ pan: "ABCDE1234F", bankIfsc: "HDFC0001234", upiId: "aniketh@okhdfcbank" });
+    expect((await call("PUT", `/staff/freelancer/${f.id}`, { upiId: "" })).json()).not.toHaveProperty("upiId"); // "" clears
+    expect((await call("PUT", "/staff/freelancer/nobody", kyc)).statusCode).toBe(404);
+    // A 1.5 MB PDF is split across records and comes back whole; anything that isn't a PDF or image is refused.
+    const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(1_500_000, 7)]);
+    const up = (await call("POST", `/staff/member/${pm.id}/files`, { kind: "PAN card", name: "pan.pdf", data: pdf.toString("base64") }, "ok:fin1@gmail.com")).json();
+    expect(up).toMatchObject({ kind: "PAN card", name: "pan.pdf", type: "application/pdf", bytes: pdf.length });
+    expect((await call("POST", `/staff/member/${pm.id}/files`, { kind: "Other", name: "x.exe", data: Buffer.from("MZ....").toString("base64") })).statusCode).toBe(422);
+    expect((await call("GET", `/staff/member/${pm.id}`)).json().files.map((x: { id: string }) => x.id)).toEqual([up.id]);
+    const got = await call("GET", `/staff/files/${up.id}`);
+    expect(got.headers["content-type"]).toBe("application/pdf");
+    expect(got.headers["cache-control"]).toBe("private, no-store");
+    expect(Buffer.compare(got.rawPayload, pdf)).toBe(0);
+    expect((await call("GET", `/staff/files/${up.id}`, undefined, "ok:pm1@gmail.com")).statusCode).toBe(403); // not even their own via a PM login
+    expect((await call("DELETE", `/staff/files/${up.id}`)).statusCode).toBe(204);
+    expect((await call("GET", `/staff/files/${up.id}`)).statusCode).toBe(404);
+    // Deleting a freelancer takes their documents with them.
+    await call("POST", `/staff/freelancer/${f.id}/files`, { kind: "Aadhaar (masked)", name: "a.pdf", data: Buffer.from("%PDF-1.4 x").toString("base64") });
+    await call("DELETE", `/freelancers/${f.id}`);
+    expect(await deps.db.collection("staffFiles").countDocuments({ staffId: `freelancer:${f.id}` })).toBe(0);
+    expect(await deps.db.collection("staffFileChunks").countDocuments({})).toBe(0);
   }, 60_000);
 
   it("keeps a marketing client's workspace, subscription and content calendar", async () => {
