@@ -3,6 +3,7 @@ import {
   Avatar,
   Button,
   ChannelChip,
+  confirmDialog,
   cn,
   Input,
   Menu,
@@ -389,7 +390,24 @@ export function DealMenu({ deal }: { deal: Deal }) {
 
 /** Deletes a service after a warning; its tasks and history go too. Billed or started work has to be undone first (the server says which). */
 export async function deleteDeal(deal: Deal) {
-  if (!window.confirm(`Delete “${deal.title}”? Its tasks, notes and payment plan go too. Quotations and messages stay with the client. This can't be undone.`)) return false;
+  const s = useCrm.getState();
+  const tasks = s.tasks.filter((t) => t.dealId === deal.id).length;
+  const notes = s.activities.filter((a) => a.dealId === deal.id).length;
+  const stages = deal.schedule?.length ?? 0;
+  const client = s.companies.find((c) => c.id === deal.companyId)?.name;
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const gone = [tasks && n(tasks, "task", "tasks"), notes && n(notes, "note or activity", "notes and activities"), stages && n(stages, "payment stage", "payment stages")].filter(Boolean).join(", ");
+  const sure = await confirmDialog({
+    title: `Delete “${deal.title}”?`,
+    body: (
+      <>
+        <p className="m-0">This permanently removes this service{client ? ` from ${client}` : ""}{gone ? `, along with its ${gone}` : ""}.</p>
+        <p className="m-0 mt-2">Quotations and messages stay with the client. <b className="text-risk">This can't be undone.</b></p>
+      </>
+    ),
+    confirm: "Delete service",
+  });
+  if (!sure) return false;
   const ok = await useCrm.getState().removeDeal(deal.id);
   if (ok) {
     useUi.getState().closeDeal();

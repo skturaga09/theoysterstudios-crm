@@ -19,6 +19,7 @@ export * from "./components/sparkline";
 export * from "./components/stage-meter";
 export * from "./components/table";
 export * from "./components/toast";
+export * from "./components/confirm";
 export * from "./components/tooltip";
 export * from "./components/menu";
 export * from "./components/segmented";
