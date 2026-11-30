@@ -75,7 +75,10 @@ interface CrmState {
 
   /* deals */
   moveDeal: (id: string, stage: Stage, index?: number) => () => void;
-  updateDeal: (id: string, patch: Partial<Deal>) => void;
+  /** null clears a field (sent as null, so the server removes it). */
+  updateDeal: (id: string, patch: { [K in keyof Deal]?: Deal[K] | null }) => void;
+  /** Deletes a service/lead with its tasks and history; resolves false if the server refuses (e.g. it's invoiced). */
+  removeDeal: (id: string) => Promise<boolean>;
   /* inbox */
   markRead: (id: string) => void;
   assign: (id: string, memberId: string) => void;
@@ -256,8 +259,23 @@ const raw = create<CrmState>((set, get) => ({
 
   updateDeal: (id, changes) => {
     const prev = get().deals;
-    set({ deals: prev.map((d) => (d.id === id ? { ...d, ...changes } : d)) });
+    const local = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v === null && k !== "nextFollowUpAt" && k !== "quoteUrl" ? undefined : v]));
+    set({ deals: prev.map((d) => (d.id === id ? { ...d, ...local } : d)) });
     save(patch(`/deals/${id}`, changes), () => set({ deals: prev }));
+  },
+
+  removeDeal: async (id) => {
+    const { deals, tasks, activities } = get();
+    set({ deals: deals.filter((d) => d.id !== id), tasks: tasks.filter((t) => t.dealId !== id), activities: activities.filter((a) => a.dealId !== id) });
+    if (IS_DEMO) return true;
+    try {
+      await del(`/deals/${id}`);
+      return true;
+    } catch (e) {
+      set({ deals, tasks, activities });
+      toast(`Couldn't delete it — ${(e as Error).message}`);
+      return false;
+    }
   },
 
   markRead: (id) => {

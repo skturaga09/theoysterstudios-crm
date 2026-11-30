@@ -655,6 +655,7 @@ export function buildApp({
       write,
       check,
       after,
+      beforeDelete,
       afterDelete,
       view,
     }: {
@@ -666,6 +667,8 @@ export function buildApp({
       check?: (next: Record<string, unknown>, existing: Doc | undefined, req: FastifyRequest) => Promise<string | undefined>;
       /** Runs after a create or change is saved (e.g. a confirmed deal makes its company a client). */
       after?: (saved: Doc, req: FastifyRequest, existing?: Doc) => Promise<void>;
+      /** Says why a record can't be deleted yet (e.g. it has invoices); nothing returned = go ahead. */
+      beforeDelete?: (existing: Doc) => Promise<string | undefined>;
       /** Runs after a record is deleted (e.g. its photo goes too). */
       afterDelete?: (deleted: Doc) => Promise<void>;
       /** What this reader may see of a record (e.g. an ID number masked). */
@@ -727,6 +730,8 @@ export function buildApp({
       if (!existing) return reply.code(404).send({ error: "Not found" });
       const no = writeError(req, {}, existing);
       if (no) return reply.code(403).send({ error: no });
+      const blocked = await beforeDelete?.(existing);
+      if (blocked) return reply.code(409).send({ error: blocked });
       await col.deleteOne({ _id: existing._id });
       await afterDelete?.(existing);
       return reply.code(204).send();
@@ -866,6 +871,19 @@ export function buildApp({
         const admins = await members.find({ role: "admin", status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray();
         await notify(db, [String(deal.ownerId), ...admins.map((m) => m._id)], { kind: "won", text: `${deal.title} was confirmed`, link: `/deals/${deal._id}` }, req.member._id);
       }
+    },
+    // A service can be removed while details are still being collected; billed or running work must be undone first.
+    beforeDelete: async (deal) => {
+      const invoices = await db.collection("invoices").countDocuments({ dealId: deal._id, cancelled: { $ne: true } });
+      if (invoices) return `It has ${invoices} ${invoices === 1 ? "invoice" : "invoices"} — cancel ${invoices === 1 ? "it" : "them"} first`;
+      if (await db.collection("projects").countDocuments({ dealId: deal._id })) return "It has a project — delete the project first";
+      return undefined;
+    },
+    // Its tasks and history go with it; quotations and conversations stay with the client.
+    afterDelete: async (deal) => {
+      await db.collection("tasks").deleteMany({ dealId: deal._id });
+      await db.collection("activities").deleteMany({ dealId: deal._id });
+      for (const c of ["quotes", "conversations", "invoices"]) await db.collection(c).updateMany({ dealId: deal._id }, { $unset: { dealId: "" } });
     },
   });
   /** A confirmed deal makes its company a client (once) and starts its project. */
@@ -1540,6 +1558,15 @@ export function buildApp({
 
   type InvoiceDoc = InvoiceMath & { _id: string; companyId: string; sent: boolean; cancelled?: boolean; payments: { at: string; amountPaise: number }[] };
   const invoices = db.collection<InvoiceDoc>("invoices");
+  /** A cancelled invoice frees its payment stage: the stage is due again and can be billed afresh. */
+  async function freeStages(invoiceIds: string[]) {
+    if (!invoiceIds.length) return;
+    const deals = db.collection<Doc>("deals");
+    for (const d of await deals.find({ "schedule.invoiceId": { $in: invoiceIds } }).toArray())
+      await deals.updateOne({ _id: d._id }, { $set: { schedule: (d.schedule as { invoiceId?: string }[]).map(({ invoiceId, ...m }) => (invoiceId && !invoiceIds.includes(invoiceId) ? { ...m, invoiceId } : m)) } });
+  }
+  // Invoices cancelled before stages were freed on cancel. shortcut: runs on every cold start; drop once all are freed.
+  void invoices.find({ cancelled: true }, { projection: { _id: 1 } }).toArray().then((xs) => freeStages(xs.map((x) => x._id))).catch(() => {});
   app.get("/invoices", async (req) => {
     const { limit, companyId } = ListQuery.parse(req.query);
     if (access(req, "finance") === "none") return [];
@@ -1607,7 +1634,9 @@ export function buildApp({
       { $set: { cancelled: true, cancelledAt: now(), cancelReason: reason, cancelledBy: req.member._id } },
       { returnDocument: "after" },
     );
-    return doc ? out(doc) : reply.code(409).send({ error: "Only a draft that hasn't been sent can be cancelled" });
+    if (!doc) return reply.code(409).send({ error: "Only a draft that hasn't been sent can be cancelled" });
+    await freeStages([doc._id]);
+    return out(doc);
   });
   /** In a transaction so two payments recorded at once can't together exceed the balance. */
   app.post<{ Params: { id: string } }>("/invoices/:id/payments", { preHandler: mayChange("finance") }, async (req, reply) => {

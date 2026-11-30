@@ -1,11 +1,12 @@
 import { BUSINESS_LABEL, CHANNEL_LABEL, fmtDate, fmtDay, formatFull } from "@pinnacle/shared";
 import { Avatar, Button, ChannelChip, Input, MoneyText, Pill, Textarea, toast } from "@pinnacle/ui";
-import { ArrowLeft, ExternalLink, Link2, Trash2, UserRound } from "lucide-react";
+import { ArrowLeft, ExternalLink, Link2, Pencil, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ScheduleMeet } from "../../components/schedule-meet";
 import { ClientName } from "../../components/client-name";
 import { DealStage } from "../../components/deal/deal-stage";
+import { DeleteDealButton } from "../../components/deal/deal-detail";
 import { Timeline } from "../../components/deal/timeline";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
@@ -227,8 +228,8 @@ function DealList({ deals, empty }: { deals: import("../../data/types").Deal[]; 
   return (
     <ul className="m-0 list-none border-t border-line p-0">
       {deals.map((d) => (
-        <li key={d.id}>
-          <button onClick={() => useUi.getState().openDeal(d.id)} className="flex w-full items-center gap-3 border-b border-line py-2.5 text-left hover:bg-hover">
+        <li key={d.id} className="flex items-center gap-1 border-b border-line hover:bg-hover">
+          <button onClick={() => useUi.getState().openDeal(d.id)} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 text-left">
             <span className="min-w-0 flex-1">
               <span className="t-dense block truncate font-medium">{d.service || d.title}</span>
               <span className="flex flex-wrap items-center gap-x-3">
@@ -239,6 +240,8 @@ function DealList({ deals, empty }: { deals: import("../../data/types").Deal[]; 
             <ChannelChip channel={d.channel} />
             <MoneyText paise={d.valuePaise} />
           </button>
+          <Button size="icon-sm" variant="ghost" aria-label={`Edit ${d.title}`} title="Edit the details" onClick={() => useUi.getState().openDeal(d.id)}><Pencil strokeWidth={1.5} /></Button>
+          <DeleteDealButton deal={d} />
         </li>
       ))}
     </ul>

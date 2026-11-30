@@ -27,7 +27,7 @@ export function PaymentsDue({ limit = 8 }: { limit?: number }) {
           {due.slice(0, limit).map(({ deal, item, state, amountPaise }) => {
             const company = s.companies.find((c) => c.id === deal.companyId);
             const contact = s.contacts.find((c) => c.id === deal.contactId) ?? s.contacts.find((c) => c.companyId === deal.companyId);
-            const inv = item.invoiceId ? s.invoices.find((i) => i.id === item.invoiceId) : undefined;
+            const inv = item.invoiceId ? s.invoices.find((i) => i.id === item.invoiceId && !i.cancelled) : undefined;
             const text = `Hello ${contact?.name?.split(" ")[0] ?? ""}, a gentle reminder from ${studio.studioName}: ${item.label.toLowerCase()} of ${formatFull(amountPaise)}${inv ? ` (invoice ${inv.number})` : ""} is due${item.dueDate ? ` by ${fmtDate(item.dueDate)}` : ""}. Thank you!`;
             return (
               <li key={`${deal.id}-${item.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2.5">

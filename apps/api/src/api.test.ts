@@ -521,6 +521,19 @@ describe("api", () => {
     const listed = (await call("GET", "/deals?stage=proposal")).json() as { id: string; stage: string }[];
     expect(listed.map((d) => d.id)).toContain(deal.id);
     expect(listed.every((d) => d.stage === "proposal")).toBe(true);
+
+    // Details change during discussions: clear the date and contact, then delete the service with its tasks.
+    expect((await call("PATCH", `/deals/${deal.id}`, { eventDate: "2027-02-01", title: "Rebrand & website" })).json()).toMatchObject({ eventDate: "2027-02-01", title: "Rebrand & website" });
+    expect((await call("PATCH", `/deals/${deal.id}`, { eventDate: null, contactId: null })).json().eventDate).toBeUndefined();
+    const task = (await call("POST", "/tasks", { title: "Send moodboard", dueAt: "2026-12-01T10:00:00+05:30", assigneeId: "sr", dealId: deal.id })).json();
+    await deps.db.collection<{ _id: string }>("invoices").insertOne({ _id: "inv-del", dealId: deal.id } as never);
+    expect((await call("DELETE", `/deals/${deal.id}`)).json().error).toMatch(/invoice.*cancel/); // billed: undo that first
+    await deps.db.collection<{ _id: string }>("invoices").updateOne({ _id: "inv-del" }, { $set: { cancelled: true } });
+    expect((await call("DELETE", `/deals/${deal.id}`)).statusCode).toBe(204);
+    expect((await call("GET", `/deals/${deal.id}`)).statusCode).toBe(404);
+    expect((await call("GET", `/tasks/${task.id}`)).statusCode).toBe(404);
+    expect(await deps.db.collection<{ _id: string }>("invoices").findOne({ _id: "inv-del" })).not.toHaveProperty("dealId"); // the cancelled one stays on record
+    await deps.db.collection<{ _id: string }>("invoices").deleteOne({ _id: "inv-del" });
   });
 
   it("keeps contact emails unique", async () => {
@@ -743,6 +756,14 @@ describe("api", () => {
     const sent = (await call("POST", "/invoices", inv)).json();
     await call("POST", `/invoices/${sent.id}/send`);
     expect((await call("POST", `/invoices/${sent.id}/cancel`, { reason: "Changed mind" })).statusCode).toBe(409);
+
+    // A payment stage's cancelled invoice frees the stage, so it's due again and can be billed afresh.
+    await deps.db.collection<{ _id: string }>("deals").insertOne({ _id: "deal-stage", companyId: c1, title: "Stage test", schedule: [{ id: "s1", label: "Advance", amountPaise: 100, invoiceId: "x" }] } as never);
+    const stageDraft = (await call("POST", "/invoices", inv)).json();
+    await deps.db.collection<{ _id: string }>("deals").updateOne({ _id: "deal-stage" }, { $set: { "schedule.0.invoiceId": stageDraft.id } });
+    await call("POST", `/invoices/${stageDraft.id}/cancel`, { reason: "Wrong amount" });
+    expect((await deps.db.collection<{ _id: string; schedule: object[] }>("deals").findOne({ _id: "deal-stage" }))!.schedule[0]).toEqual({ id: "s1", label: "Advance", amountPaise: 100 });
+    await deps.db.collection<{ _id: string }>("deals").deleteOne({ _id: "deal-stage" });
   });
 
   it("edits drafts only, and credits sent invoices in their own series", async () => {

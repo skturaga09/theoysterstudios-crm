@@ -106,7 +106,7 @@ export function paymentsDue(deals: Deal[], invoices: Invoice[]): DuePayment[] {
   return deals
     .flatMap((deal) =>
       (deal.schedule ?? []).map((item) => {
-        const inv = item.invoiceId ? invoices.find((i) => i.id === item.invoiceId) : undefined;
+        const inv = item.invoiceId ? invoices.find((i) => i.id === item.invoiceId && !i.cancelled) : undefined;
         // What the client owes for it: the invoice balance once invoiced, else the stage plus GST.
         const amountPaise = inv ? invoiceTotals(inv).due : invoiceTotals({ supply: "intra", lines: [{ qty: 1, ratePaise: item.amountPaise }], payments: [] }).total;
         return { deal, item, state: stageState(item, invoices), amountPaise };

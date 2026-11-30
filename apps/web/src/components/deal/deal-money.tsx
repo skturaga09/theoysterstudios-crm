@@ -81,7 +81,7 @@ export function DealPayments({ deal }: { deal: Deal }) {
         <ul className="m-0 list-none p-0">
           {schedule.map((m) => {
             const st = stageState(m, s.invoices);
-            const inv = m.invoiceId ? s.invoices.find((i) => i.id === m.invoiceId) : undefined;
+            const inv = m.invoiceId ? s.invoices.find((i) => i.id === m.invoiceId && !i.cancelled) : undefined;
             const owed = inv ? invoiceTotals(inv).due : Math.round(m.amountPaise * 1.18);
             const text = `Hello ${contact?.name?.split(" ")[0] ?? ""}, a gentle reminder from ${studio.studioName}: ${m.label.toLowerCase()} of ${formatFull(owed)}${inv ? ` (invoice ${inv.number})` : ""} is due${m.dueDate ? ` by ${fmtDate(m.dueDate)}` : ""}. Thank you!`;
             return (

@@ -153,6 +153,9 @@ export const CreateDealSchema = z.object({
   quoteUrl: z.string().trim().url("Paste a full link, starting https://").max(2000).nullable().optional(),
 });
 export const UpdateDealSchema = patchOf(CreateDealSchema).extend({
+  /** null clears them while the details are still being worked out. */
+  eventDate: CreateDealSchema.shape.eventDate.unwrap().nullable().optional(),
+  contactId: id.nullable().optional(),
   lostReason: optionalText(240),
   wonAt: iso.optional(),
 });

@@ -15,7 +15,7 @@ import {
   Textarea,
   toast,
 } from "@pinnacle/ui";
-import { ExternalLink, FileText, MoreHorizontal, Paperclip } from "lucide-react";
+import { ExternalLink, FileText, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
@@ -114,6 +114,9 @@ export function DealProperties({ deal }: { deal: Deal }) {
     // A disabled fieldset disables every control inside: Members can't change other people's deals.
     <fieldset disabled={!canEdit} className="m-0 min-w-0 border-0 p-0" title={canEdit ? undefined : "Only the deal's owner or a manager can change it"}>
     <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 t-dense">
+      <Prop label="Title">
+        <Input key={`title-${deal.id}-${deal.title}`} aria-label="Title" defaultValue={deal.title} maxLength={160} onBlur={(e) => { const v = e.target.value.trim(); if (!v) e.target.value = deal.title; else if (v !== deal.title) s.updateDeal(deal.id, { title: v }); }} className="h-8 font-medium" />
+      </Prop>
       <Prop label="Owner">
         <Select
           aria-label="Owner"
@@ -152,13 +155,7 @@ export function DealProperties({ deal }: { deal: Deal }) {
         <span className="font-mono fs-12 text-ink-3 tnum">{formatFull(deal.valuePaise)} · {Math.round(probabilityOf(s.pipelines, deal) * 100)}% · weighted {formatFull(rupees(deal.valuePaise / 100 * probabilityOf(s.pipelines, deal)))}</span>
       </Prop>
       <Prop label="Close date">
-        <input
-          type="date"
-          aria-label="Close date"
-          defaultValue={deal.closeAt.slice(0, 10)}
-          onChange={(e) => e.target.value && s.updateDeal(deal.id, { closeAt: new Date(e.target.value + "T10:00:00").toISOString() })}
-          className="h-[34px] w-full rounded-control bg-sunken px-3 font-mono fs-12.5 text-ink outline-none focus-visible:bg-surface"
-        />
+        <Input type="date" aria-label="Close date" value={istDay(deal.closeAt)} onChange={(e) => e.target.value && s.updateDeal(deal.id, { closeAt: `${e.target.value}T10:00:00+05:30` })} className="h-8 w-[150px] font-mono" />
       </Prop>
       <Prop label="Health">
         <Select aria-label="Health" value={deal.health} onChange={(e) => s.updateDeal(deal.id, { health: e.target.value as Deal["health"] })}>
@@ -174,15 +171,18 @@ export function DealProperties({ deal }: { deal: Deal }) {
         </Select>
       </Prop>
       <Prop label="Contact">
-        {contact ? (
-          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
-            <span className="truncate">{contact.name}</span>
-            {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className="font-mono fs-12 text-ink-2 hover:text-ink">{contact.phone}</a>}
-            {contact.email && <a href={`mailto:${contact.email}`} className="truncate font-mono fs-12 text-ink-2 hover:text-ink">{contact.email}</a>}
-          </span>
-        ) : (
-          <span className="text-ink-3">—</span>
-        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
+          <Select aria-label="Contact" value={deal.contactId ?? ""} onChange={(e) => s.updateDeal(deal.id, { contactId: e.target.value || null })} className="h-8">
+            <option value="">None</option>
+            {s.contacts.filter((c) => c.companyId === deal.companyId || c.id === deal.contactId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select>
+          {contact && (contact.phone || contact.email) && (
+            <span className="flex min-w-0 flex-wrap items-center gap-x-3">
+              {contact.phone && <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className="font-mono fs-12 text-ink-2 hover:text-ink">{contact.phone}</a>}
+              {contact.email && <a href={`mailto:${contact.email}`} className="truncate font-mono fs-12 text-ink-2 hover:text-ink">{contact.email}</a>}
+            </span>
+          )}
+        </span>
       </Prop>
       <Prop label="Next follow-up">
         <span className="flex items-center gap-2">
@@ -215,7 +215,7 @@ export function DealProperties({ deal }: { deal: Deal }) {
       </Prop>
       {(deal.business ?? "photography") === "photography" && (
         <Prop label="Event date">
-          <Input type="date" aria-label="Event date" value={deal.eventDate ?? ""} onChange={(e) => e.target.value && s.updateDeal(deal.id, { eventDate: e.target.value })} className="h-8 w-[150px] font-mono" />
+          <Input type="date" aria-label="Event date" value={deal.eventDate ?? ""} onChange={(e) => s.updateDeal(deal.id, { eventDate: e.target.value || null })} className="h-8 w-[150px] font-mono" />
         </Prop>
       )}
       <Prop label="Requirements">
@@ -358,6 +358,7 @@ export function DealSide({ deal }: { deal: Deal }) {
 
 export function DealMenu({ deal }: { deal: Deal }) {
   const navigate = useNavigate();
+  const canEdit = useCanEdit(deal.ownerId);
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -380,8 +381,30 @@ export function DealMenu({ deal }: { deal: Deal }) {
         ) : (
           <MenuItem onSelect={() => changeStage(deal.id, "new")}>Reopen in New</MenuItem>
         )}
+        {canEdit && <MenuItem tone="risk" onSelect={() => void deleteDeal(deal)}>Delete service…</MenuItem>}
       </MenuContent>
     </Menu>
+  );
+}
+
+/** Deletes a service after a warning; its tasks and history go too. Billed or started work has to be undone first (the server says which). */
+export async function deleteDeal(deal: Deal) {
+  if (!window.confirm(`Delete “${deal.title}”? Its tasks, notes and payment plan go too. Quotations and messages stay with the client. This can't be undone.`)) return false;
+  const ok = await useCrm.getState().removeDeal(deal.id);
+  if (ok) {
+    useUi.getState().closeDeal();
+    toast("Service deleted");
+  }
+  return ok;
+}
+
+/** A small trash button for lists of services (client page, pipeline). */
+export function DeleteDealButton({ deal }: { deal: Deal }) {
+  if (!useCanEdit(deal.ownerId)) return null;
+  return (
+    <Button size="icon-sm" variant="ghost" aria-label={`Delete ${deal.title}`} title="Delete this service" onClick={(e) => { e.stopPropagation(); void deleteDeal(deal); }}>
+      <Trash2 strokeWidth={1.5} />
+    </Button>
   );
 }
 

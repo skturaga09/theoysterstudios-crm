@@ -1,6 +1,7 @@
 import { fmtDate, formatCompact, istDay, type Business, type PipelineStage, type Stage } from "@pinnacle/shared";
 import { Avatar, Button, ChannelChip, cn, Input, MEET_ICON, MoneyText, toast, Tooltip } from "@pinnacle/ui";
-import { AlertCircle, ArrowRight, Check, FileText, Link2, Search, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, FileText, Link2, Pencil, Search, X } from "lucide-react";
+import { DeleteDealButton } from "../../components/deal/deal-detail";
 import { Link } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -265,9 +266,9 @@ function DealTrack({ deal: d, stages }: { deal: Deal; stages: PipelineStage[] })
             <Button size="sm" variant={next.kind === "won" ? "ink" : undefined} onClick={() => changeStage(d.id, next.id)}>
               {next.kind === "won" ? "Confirm booking" : `Move to ${next.label}`} <ArrowRight strokeWidth={1.5} />
             </Button>
-          ) : (
-            <Button size="sm" onClick={() => useUi.getState().openDeal(d.id)}>Open</Button>
-          )}
+          ) : null}
+          <Button size="icon-sm" variant="ghost" aria-label={`Edit ${d.title}`} title="Edit the details" onClick={() => useUi.getState().openDeal(d.id)}><Pencil strokeWidth={1.5} /></Button>
+          <DeleteDealButton deal={d} />
         </span>
       </div>
     </div>
