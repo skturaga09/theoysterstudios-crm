@@ -406,10 +406,20 @@ export function buildApp({
       const token = await googleAccessToken(db, f, { googleClientId: keys.googleClientId, googleClientSecret: keys.googleClientSecret }, acct);
       const ev = await scheduleMeet(db, f, token, m);
       const label = new Date(m.start).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
+      // The meeting is the lead's next follow-up: the given lead, or the client's open one.
+      const deals = db.collection<Doc>("deals");
+      const deal = m.dealId
+        ? await deals.findOne({ _id: m.dealId })
+        : m.companyId
+          ? await deals.findOne({ companyId: m.companyId, stage: { $nin: ["won", "lost"] } }, { sort: { createdAt: -1 } })
+          : null;
+      const updated = deal && deal.stage !== "lost"
+        ? await deals.findOneAndUpdate({ _id: deal._id }, { $set: { nextFollowUpAt: new Date(m.start).toISOString(), nextStep: `Google Meet: ${m.title} · ${label}`.slice(0, 240) } }, { returnDocument: "after" })
+        : null;
       const activity: Doc = {
         _id: new ObjectId().toHexString(),
         type: "meeting",
-        ...(m.dealId && { dealId: m.dealId }),
+        ...(deal && { dealId: deal._id }),
         ...(m.companyId && { companyId: m.companyId }),
         actorId: req.member._id,
         text: `scheduled a Google Meet: ${m.title} · ${label}`,
@@ -418,7 +428,7 @@ export function buildApp({
         at: now(),
       };
       await db.collection<Doc>("activities").insertOne(activity);
-      return reply.code(201).send({ ...ev, activity: out(activity) });
+      return reply.code(201).send({ ...ev, activity: out(activity), ...(updated && { deal: out(updated) }) });
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode ?? 502;
       return reply.code(status).send({ error: (e as Error).message });

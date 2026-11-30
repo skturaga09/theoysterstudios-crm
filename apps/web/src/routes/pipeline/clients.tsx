@@ -1,6 +1,7 @@
 import { fmtDate, formatCompact, istDay, type Business, type PipelineStage, type Stage } from "@pinnacle/shared";
-import { Avatar, Button, ChannelChip, cn, Input, MoneyText, Tooltip } from "@pinnacle/ui";
-import { AlertCircle, ArrowRight, Check, Search, X } from "lucide-react";
+import { Avatar, Button, ChannelChip, cn, Input, MEET_ICON, MoneyText, toast, Tooltip } from "@pinnacle/ui";
+import { AlertCircle, ArrowRight, Check, FileText, Link2, Search, X } from "lucide-react";
+import { Link } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { BusinessIcon } from "../../components/business-icon";
@@ -171,6 +172,10 @@ function DealTrack({ deal: d, stages }: { deal: Deal; stages: PipelineStage[] })
   const next = d.stage === "lost" ? undefined : track[at + 1];
   const step = nextStep(d);
   const lost = d.stage === "lost";
+  // A Google Meet booked from the CRM that hasn't finished yet: shown instead of the plain follow-up date.
+  const meet = useCrm((s) => s.activities.filter((a) => a.dealId === d.id && a.meetLink && a.meetingAt && +new Date(a.meetingAt) > Date.now() - 3 * 3600_000).sort((a, b) => a.meetingAt!.localeCompare(b.meetingAt!))[0]);
+  const quotes = useCrm((s) => s.quotes).filter((q) => q.dealId === d.id);
+  const [linking, setLinking] = useState(false);
   return (
     <div className="py-3 first:pt-1 last:pb-0">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -219,9 +224,37 @@ function DealTrack({ deal: d, stages }: { deal: Deal; stages: PipelineStage[] })
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 fs-11.5", step.tone === "risk" ? "bg-risk-wash text-risk" : step.tone === "warn" ? "bg-warn-wash text-warn" : step.tone === "ok" ? "bg-ok-wash text-ok" : "bg-sunken text-ink-2")}>
-          {step.text}
-        </span>
+        {meet ? (
+          <a href={meet.meetLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-[#00832d]/30 bg-surface px-2.5 py-0.5 fs-11.5 font-medium shadow-rest hover:bg-[#00832d]/5">
+            <img src={MEET_ICON} alt="" className="size-3.5" /> Google Meet · {new Date(meet.meetingAt!).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+          </a>
+        ) : (
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 fs-11.5", step.tone === "risk" ? "bg-risk-wash text-risk" : step.tone === "warn" ? "bg-warn-wash text-warn" : step.tone === "ok" ? "bg-ok-wash text-ok" : "bg-sunken text-ink-2")}>
+            {step.text}
+          </span>
+        )}
+        {/* Quotations: the CRM's own, and a link to one made elsewhere. */}
+        {quotes.map((q) => <Link key={q.id} to={`/quotes/${q.id}`} className="inline-flex items-center gap-1 rounded-full bg-sunken px-2.5 py-0.5 fs-11.5 text-ink-2 hover:text-ink"><FileText size={12} strokeWidth={1.5} />{q.number}</Link>)}
+        {d.quoteUrl && <span className="inline-flex items-center gap-1 rounded-full bg-sunken py-0.5 pr-1 pl-2.5 fs-11.5 text-ink-2"><a href={d.quoteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink"><FileText size={12} strokeWidth={1.5} />Quotation</a><button type="button" aria-label="Remove the quotation link" onClick={() => useCrm.getState().updateDeal(d.id, { quoteUrl: null })} className="grid size-4 place-items-center rounded-full hover:bg-hover"><X size={10} strokeWidth={2} /></button></span>}
+        {!d.quoteUrl && !lost && (linking ? (
+          <Input
+            autoFocus
+            aria-label="Quotation link"
+            placeholder="Paste the quotation link (Drive, Canva…)"
+            className="h-7 w-[240px] fs-12"
+            onKeyDown={(e) => { if (e.key === "Escape") setLinking(false); if (e.key === "Enter") e.currentTarget.blur(); }}
+            onBlur={(e) => {
+              const v = e.target.value.trim();
+              setLinking(false);
+              if (!v) return;
+              if (!/^https:\/\/\S+$/.test(v)) return toast("Paste a full link, starting https://");
+              useCrm.getState().updateDeal(d.id, { quoteUrl: v });
+              toast("Quotation link attached");
+            }}
+          />
+        ) : (
+          <button type="button" onClick={() => setLinking(true)} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 fs-11.5 text-ink-3 hover:bg-hover hover:text-ink"><Link2 size={12} strokeWidth={1.5} /> Quotation link</button>
+        ))}
         <span className="ml-auto flex gap-1.5">
           {!lost && d.stage !== "won" && (
             <Button size="sm" variant="ghost" onClick={() => changeStage(d.id, "lost")} aria-label={`Mark ${d.title} as lost`}>

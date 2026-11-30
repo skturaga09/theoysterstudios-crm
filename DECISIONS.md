@@ -554,3 +554,23 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
 - **Photography clients.** With Marketing clients on their own page, the Clients page is now "Photography clients"
   (menu, title and sidebar count) and leaves out marketing clients (`isMarketingClient`: tagged Marketing or given
   any marketing-workspace detail). Client records at /clients/:id still open for both, e.g. "Full client record".
+
+## Client bug list, 30 Nov 2026 ("CRM update")
+- **Dates read day/month/year everywhere.** The browser's own date box follows its language (US English shows
+  month first), so every date field is now the CRM's own (`Input type="date"`): typed or picked, shown 30/11/2026,
+  still "YYYY-MM-DD" to the code (`toDmy` / `fromDmy`, tested).
+- **Content calendar:** one month's plan at a time (month picker per client, like "Jeevaa November"; a post's
+  `month` follows its publish date); Enter moves to the same column in the next row and starts a new row at the
+  end; "+ Column" adds the client's own columns (rename / remove from the heading; values on each post);
+  columns drag into any order (`contentOrder`) and rows drag into place (`position`).
+- **Google Meet in the pipeline:** booking a Meet makes it the lead's next follow-up (the given lead or the
+  client's open one) and the pipeline shows "Google Meet · date" with a join link.
+- **Freelancer payments:** the Expenses form lists projects as "Client · Project" (project names repeat, so
+  payments landed on another client's project), only for the chosen client, and its client always follows the
+  project; people costs can be paid to a freelancer from a picker (so their profile shows it). Project Finance
+  shows freelancer fees agreed / paid / pending.
+- **Invoices:** cancelled invoices only show under "Cancelled" (and not on the lead).
+- **Pipeline:** each lead shows its CRM quotations and can hold a quotation link made elsewhere (`quoteUrl`).
+- **Client name** can be changed from the pencil beside it on the client page and the marketing workspace.
+- **Tasks of lost enquiries and closed projects** leave every list, the morning summary and calendar feeds (done
+  ones stay as history).

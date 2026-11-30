@@ -17,8 +17,14 @@ export type ContentItem = {
   status: ContentStatus;
   driveUrl?: string;
   caption?: string;
+  position?: number;
+  month?: string;
+  extra?: Record<string, string>;
   createdAt: string;
 };
+
+/** The month a post is planned in: set explicitly, else its publish date's, else when it was added. */
+export const monthOf = (c: ContentItem) => c.month ?? (c.publishDate ?? c.createdAt).slice(0, 7);
 
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
 const DEMO: ContentItem[] = [

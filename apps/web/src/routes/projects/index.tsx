@@ -372,6 +372,9 @@ function ProjectFinance({ p }: { p: Project }) {
   const outstanding = invoices.reduce((sum, invoice) => sum + invoiceTotals(invoice).due, 0);
   const costs = expenses.reduce((sum, expense) => sum + expense.amountPaise, 0);
   const peopleCosts = expenses.filter((e) => PEOPLE_COST_CATEGORIES.includes(e.category)).reduce((sum, e) => sum + e.amountPaise, 0);
+  // Freelancers on this project: the fees agreed on its Team, and what's been paid against this project.
+  const fees = p.crew.filter((c) => c.freelancerId && c.feePaise).reduce((sum, c) => sum + c.feePaise!, 0);
+  const feesPaid = expenses.filter((e) => e.freelancerId).reduce((sum, e) => sum + e.amountPaise, 0);
   const confirmed = deal?.valuePaise ?? p.retainerPaise ?? 0;
   // The next stage of the payment schedule not yet paid.
   const nextDue = (deal?.schedule ?? []).filter((m) => stageState(m, s.invoices) !== "paid").sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"))[0];
@@ -398,6 +401,12 @@ function ProjectFinance({ p }: { p: Project }) {
           <span className="t-dense">{nextDue ? `${nextDue.label} · ${formatFull(nextDue.amountPaise)} + GST${nextDue.dueDate ? ` · ${fmtDate(nextDue.dueDate)}` : ""}` : "Nothing scheduled"}</span>
         </span>
         {stat("Estimated profit", confirmed - costs, confirmed - costs < 0 ? "text-risk" : undefined)}
+        {(fees > 0 || feesPaid > 0) && (
+          <span className="col-span-2 flex flex-col gap-0.5 rounded-card bg-sunken px-3 py-2">
+            <span className="t-eyebrow text-ink-3">Freelancer fees</span>
+            <span className="t-dense font-mono tnum">{formatFull(fees)} agreed · <span className="text-ok">{formatFull(feesPaid)} paid</span>{fees > feesPaid && <> · <span className="text-warn">{formatFull(fees - feesPaid)} pending</span></>}</span>
+          </span>
+        )}
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 fs-12 text-ink-3">
         <Link to="/invoices" className="hover:text-ink hover:underline">{invoices.length} sent {invoices.length === 1 ? "invoice" : "invoices"}</Link>

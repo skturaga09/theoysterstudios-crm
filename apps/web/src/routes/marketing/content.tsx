@@ -1,8 +1,11 @@
 import { CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, istDay, type ContentStatus } from "@pinnacle/shared";
 import { Button, cn, Input, Segmented, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
-import { CalendarDays, ChevronLeft, ChevronRight, Columns3, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Columns3, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { addContent, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
+import { addContent, monthOf, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
+import { useCrm } from "../../data/store";
+import type { Company } from "../../data/types";
+import { saveCompany } from "./index";
 import { usePref } from "../../lib/hooks";
 import { PreviewLink } from "../../components/task-links";
 
@@ -17,35 +20,62 @@ export const STATUS_STYLE: Record<ContentStatus, string> = {
 };
 const url = /^https?:\/\/\S+$/;
 
+/** Built-in columns of the content table, in their default order; the client's own columns follow. */
+const BUILT_IN = ["title", "person", "type", "shootDate", "publishDate", "status", "driveUrl", "caption"] as const;
+const BUILT_IN_LABEL: Record<(typeof BUILT_IN)[number], string> = { title: "Content title", person: "Doctor / person", type: "Type", shootDate: "Shoot date", publishDate: "Publish date", status: "Status", driveUrl: "Drive link", caption: "Caption" };
+const monthName = (m: string) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+const shiftMonth = (m: string, n: number) => {
+  const d = new Date(`${m}-15T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
+};
+/** Manual order first (rows dragged into place), then by publish date. */
+const byOrder = (a: ContentItem, b: ContentItem) => (a.position ?? 1e12) - (b.position ?? 1e12) || (a.publishDate ?? "9999").localeCompare(b.publishDate ?? "9999");
+
 /**
- * A client's content calendar: the same posts as an editable table, a month calendar by publish date, and a kanban
- * by status. Every view writes to the one list, so a change in one shows in the others straight away.
+ * A client's content calendar, one month's plan at a time (like a "Jeevaa November content" page): the same posts as
+ * an editable table, a month calendar by publish date, and a kanban by status. Every view writes to the one list,
+ * so a change in one shows in the others straight away.
  */
 export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { companyId: string; canEdit: boolean; canDelete?: boolean }) {
   const all = useContentItems();
+  const company = useCrm((s) => s.companies.find((c) => c.id === companyId));
   const [view, setView] = usePref<"table" | "calendar" | "kanban">("content.view", "table");
+  const [month, setMonth] = useState(istDay(new Date().toISOString()).slice(0, 7));
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string>();
   const q = query.trim().toLowerCase();
-  const items = all
-    .filter((c) => c.companyId === companyId)
-    .filter((c) => !q || [c.title, c.person, c.caption, c.type].some((x) => x?.toLowerCase().includes(q)))
-    .sort((a, b) => (a.publishDate ?? "9999").localeCompare(b.publishDate ?? "9999"));
+  const mine = all.filter((c) => c.companyId === companyId);
+  const items = mine
+    .filter((c) => monthOf(c) === month)
+    .filter((c) => !q || [c.title, c.person, c.caption, c.type, ...Object.values(c.extra ?? {})].some((x) => x?.toLowerCase().includes(q)))
+    .sort(byOrder);
   const open = all.find((c) => c.id === openId);
   const add = async (patch: Partial<ContentItem> = {}) => {
-    const saved = await addContent({ companyId, title: "New post", type: "Reel", status: "planning", ...patch });
+    const last = items.at(-1)?.position;
+    const saved = await addContent({ companyId, title: "New post", type: "Reel", status: "planning", month: patch.publishDate?.slice(0, 7) ?? month, ...(last !== undefined && { position: last + 10 }), ...patch });
     if (saved && view !== "table") setOpenId(saved.id);
+    return saved;
   };
+  // Months that have posts, so the team can jump between plans.
+  const months = [...new Set([...mine.map(monthOf), month])].sort();
 
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 rounded-control bg-sunken p-0.5">
+          <Button size="icon-sm" variant="ghost" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft strokeWidth={1.5} /></Button>
+          <Select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-7 w-[230px] font-medium">
+            {months.map((m) => <option key={m} value={m}>{company ? `${company.name.split(" ")[0]} · ` : ""}{monthName(m)}</option>)}
+          </Select>
+          <Button size="icon-sm" variant="ghost" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight strokeWidth={1.5} /></Button>
+        </span>
         {canEdit && <Button variant="ink" size="sm" onClick={() => void add()}><Plus strokeWidth={1.5} /> New post</Button>}
-        <label className="relative w-full max-w-[240px]">
+        <label className="relative w-full max-w-[220px]">
           <Search size={14} strokeWidth={1.5} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
           <Input aria-label="Search content" placeholder="Search content" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 pl-8" />
         </label>
-        <span className="t-meta text-ink-3">{items.length} {items.length === 1 ? "post" : "posts"}</span>
+        <span className="t-meta text-ink-3">{items.length} {items.length === 1 ? "post" : "posts"} in {monthName(month)}</span>
         <Segmented
           label="View"
           value={view}
@@ -60,9 +90,9 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
       </div>
 
       {view === "table" ? (
-        <ContentTable items={items} canEdit={canEdit} canDelete={canDelete} onOpen={setOpenId} onAdd={() => void add()} />
+        <ContentTable company={company} items={items} canEdit={canEdit} canDelete={canDelete} onOpen={setOpenId} onAdd={add} />
       ) : view === "calendar" ? (
-        <ContentMonth items={items} onOpen={setOpenId} onAdd={canEdit ? (d) => void add({ publishDate: d }) : undefined} />
+        <ContentMonth items={mine.filter((c) => !q || c.title.toLowerCase().includes(q))} month={month} setMonth={setMonth} onOpen={setOpenId} onAdd={canEdit ? (d) => void add({ publishDate: d }) : undefined} />
       ) : (
         <ContentKanban items={items} canEdit={canEdit} onOpen={setOpenId} />
       )}
@@ -76,62 +106,141 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
 
 /* ---------- Table: edit in place, like a spreadsheet ---------- */
 
-function ContentTable({ items, canEdit, canDelete, onOpen, onAdd }: { items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: () => void }) {
+type Col = { key: string; label: string; custom?: boolean };
+
+function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd }: { company?: Company; items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: (patch?: Partial<ContentItem>) => Promise<ContentItem | undefined> }) {
   const head = "px-2 py-2 text-left font-mono fs-10.5 font-normal tracking-wide text-ink-3 uppercase whitespace-nowrap";
   const cell = "h-8 w-full rounded-control border border-transparent bg-transparent px-2 fs-12.5 hover:border-line focus:border-line-2 focus:bg-surface focus:outline-none disabled:hover:border-transparent";
-  // Text cells save when you leave them, so typing stays smooth.
-  const text = (c: ContentItem, key: "title" | "person" | "caption", placeholder: string) => (
-    <input key={`${c.id}-${key}-${c[key] ?? ""}`} aria-label={`${key} of ${c.title}`} disabled={!canEdit} defaultValue={c[key] ?? ""} placeholder={placeholder} className={cell} onBlur={(e) => {
+  const custom = company?.contentColumns ?? [];
+  const known: Col[] = [...BUILT_IN.map((k) => ({ key: k, label: BUILT_IN_LABEL[k] })), ...custom.map((c) => ({ key: c.id, label: c.label, custom: true }))];
+  const order = company?.contentOrder ?? [];
+  const cols = [...order.map((k) => known.find((c) => c.key === k)).filter((c): c is Col => !!c), ...known.filter((c) => !order.includes(c.key))];
+  const [dragRow, setDragRow] = useState<string>();
+  const [dragCol, setDragCol] = useState<string>();
+  const [overRow, setOverRow] = useState<string>();
+  const [overCol, setOverCol] = useState<string>();
+
+  /** Enter moves to the same column in the next row; on the last row it starts a new one. */
+  const enter = async (e: React.KeyboardEvent<HTMLElement>, row: number, key: string) => {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    e.preventDefault();
+    (e.target as HTMLElement).blur();
+    const focus = (r: number) => window.setTimeout(() => document.querySelector<HTMLElement>(`[data-cell="${r}:${key}"]`)?.focus(), 30);
+    if (row < items.length - 1) return focus(row + 1);
+    if (canEdit && (await onAdd())) focus(row + 1);
+  };
+  const text = (c: ContentItem, i: number, key: "title" | "person" | "caption", placeholder: string) => (
+    <input data-cell={`${i}:${key}`} key={`${c.id}-${key}-${c[key] ?? ""}`} aria-label={`${key} of ${c.title}`} disabled={!canEdit} defaultValue={c[key] ?? ""} placeholder={placeholder} className={cell} onKeyDown={(e) => void enter(e, i, key)} onBlur={(e) => {
       const v = e.target.value.trim();
       if (key === "title" && !v) return void (e.target.value = c.title);
       if (v !== (c[key] ?? "")) updateContent(c.id, { [key]: v || undefined });
     }} />
   );
+  const render = (col: Col, c: ContentItem, i: number) => {
+    if (col.custom) {
+      const v = c.extra?.[col.key] ?? "";
+      return <input data-cell={`${i}:${col.key}`} key={`${c.id}-${col.key}-${v}`} aria-label={`${col.label} of ${c.title}`} disabled={!canEdit} defaultValue={v} className={cell} onKeyDown={(e) => void enter(e, i, col.key)} onBlur={(e) => {
+        const next = e.target.value.trim();
+        if (next === v) return;
+        const { [col.key]: _, ...rest } = c.extra ?? {};
+        updateContent(c.id, { extra: next ? { ...rest, [col.key]: next } : rest });
+      }} />;
+    }
+    switch (col.key) {
+      case "title": return text(c, i, "title", "Title");
+      case "person": return text(c, i, "person", "—");
+      case "caption": return text(c, i, "caption", "Caption…");
+      case "type":
+        return <select data-cell={`${i}:type`} aria-label={`Type of ${c.title}`} disabled={!canEdit} value={c.type} onKeyDown={(e) => void enter(e, i, "type")} onChange={(e) => updateContent(c.id, { type: e.target.value })} className={cn(cell, "w-[120px]")}>{CONTENT_TYPES.map((t) => <option key={t}>{t}</option>)}</select>;
+      case "shootDate":
+        return <Input type="date" aria-label={`Shoot date of ${c.title}`} disabled={!canEdit} value={c.shootDate ?? ""} onChange={(e) => updateContent(c.id, { shootDate: e.target.value || undefined })} className={cn(cell, "w-[140px] font-mono")} />;
+      case "publishDate":
+        return <Input type="date" aria-label={`Publish date of ${c.title}`} disabled={!canEdit} value={c.publishDate ?? ""} onChange={(e) => updateContent(c.id, { publishDate: e.target.value || undefined, ...(e.target.value && { month: e.target.value.slice(0, 7) }) })} className={cn(cell, "w-[140px] font-mono")} />;
+      case "status":
+        return <select data-cell={`${i}:status`} aria-label={`Status of ${c.title}`} disabled={!canEdit} value={c.status} onKeyDown={(e) => void enter(e, i, "status")} onChange={(e) => updateContent(c.id, { status: e.target.value as ContentStatus })} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[c.status])}>{CONTENT_STATUSES.map((st) => <option key={st} value={st}>{CONTENT_STATUS_LABEL[st]}</option>)}</select>;
+      case "driveUrl":
+        return (
+          <span className="flex items-center">
+            <input data-cell={`${i}:driveUrl`} key={`${c.id}-d-${c.driveUrl ?? ""}`} aria-label={`Drive link of ${c.title}`} disabled={!canEdit} defaultValue={c.driveUrl ?? ""} placeholder="Paste link" className={cn(cell, "w-[130px]")} onKeyDown={(e) => void enter(e, i, "driveUrl")} onBlur={(e) => {
+              const v = e.target.value.trim();
+              if (v === (c.driveUrl ?? "")) return;
+              if (v && !url.test(v)) return toast("Paste a full link, starting https://");
+              updateContent(c.id, { driveUrl: v || undefined });
+            }} />
+            {c.driveUrl && <PreviewLink url={c.driveUrl} label={c.title} />}
+          </span>
+        );
+    }
+    return null;
+  };
+
+  /** Drop a dragged row before `target`: the month's rows are renumbered in their new order. */
+  const moveRow = (from: string, target: string) => {
+    const ids = items.map((c) => c.id).filter((id) => id !== from);
+    ids.splice(ids.indexOf(target), 0, from);
+    ids.forEach((id, k) => items.find((c) => c.id === id)?.position !== (k + 1) * 10 && updateContent(id, { position: (k + 1) * 10 }));
+  };
+  const moveCol = (from: string, target: string) => {
+    if (!company) return;
+    const keys = cols.map((c) => c.key).filter((k) => k !== from);
+    keys.splice(keys.indexOf(target), 0, from);
+    void saveCompany(company, { contentOrder: keys });
+  };
+  const addColumn = () => {
+    if (!company) return;
+    const label = window.prompt("Name the new column (e.g. Platform, Hook, Music)")?.trim();
+    if (!label) return;
+    if (custom.length >= 15) return toast("Up to 15 extra columns");
+    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label: label.slice(0, 40) }] });
+  };
+  const editColumn = (col: Col) => {
+    if (!company) return;
+    const label = window.prompt(`Rename “${col.label}” — or clear the name to remove the column (what's typed in it is kept)`, col.label);
+    if (label === null) return;
+    void saveCompany(company, { contentColumns: label.trim() ? custom.map((c) => (c.id === col.key ? { ...c, label: label.trim().slice(0, 40) } : c)) : custom.filter((c) => c.id !== col.key) });
+  };
+
   return (
     <div className="overflow-x-auto rounded-[16px] border border-line bg-surface">
-      <table className="w-full min-w-[1320px] border-collapse">
+      <table className="w-full border-collapse" style={{ minWidth: 1320 + custom.length * 160 }}>
         <thead className="border-b border-line bg-sunken/50">
           <tr>
-            <th className={cn(head, "min-w-[240px]")}>Content title</th>
-            <th className={cn(head, "min-w-[130px]")}>Doctor / person</th>
-            <th className={head}>Type</th>
-            <th className={head}>Shoot date</th>
-            <th className={head}>Publish date</th>
-            <th className={head}>Status</th>
-            <th className={head}>Drive link</th>
-            <th className={cn(head, "min-w-[200px]")}>Caption</th>
-            <th className={head}><span className="sr-only">Actions</span></th>
+            <th className={cn(head, "w-6")}><span className="sr-only">Move</span></th>
+            {cols.map((col) => (
+              <th
+                key={col.key}
+                draggable={canDelete}
+                onDragStart={(e) => { setDragCol(col.key); e.dataTransfer.effectAllowed = "move"; }}
+                onDragOver={(e) => { if (dragCol) { e.preventDefault(); setOverCol(col.key); } }}
+                onDrop={(e) => { e.preventDefault(); if (dragCol && dragCol !== col.key) moveCol(dragCol, col.key); setDragCol(undefined); setOverCol(undefined); }}
+                onDragEnd={() => { setDragCol(undefined); setOverCol(undefined); }}
+                title={canDelete ? "Drag to move this column" : undefined}
+                className={cn(head, col.key === "title" && "min-w-[240px]", (col.key === "caption" || col.key === "person" || col.custom) && "min-w-[150px]", canDelete && "cursor-grab", overCol === col.key && dragCol && "shadow-[inset_2px_0_0_var(--signal)]")}
+              >
+                {col.custom && canDelete ? <button type="button" onClick={() => editColumn(col)} className="uppercase hover:text-ink" title="Rename or remove">{col.label}</button> : col.label}
+              </th>
+            ))}
+            <th className={head}>
+              {canDelete && company && <button type="button" onClick={addColumn} className="inline-flex items-center gap-1 normal-case text-ink-3 hover:text-ink" title="Add your own column"><Plus size={13} strokeWidth={1.5} /> Column</button>}
+            </th>
           </tr>
         </thead>
         <tbody>
-          {items.map((c) => (
-            <tr key={c.id} className="border-b border-line last:border-0 hover:bg-hover/50">
-              <td className="px-1 py-1">{text(c, "title", "Title")}</td>
-              <td className="px-1 py-1">{text(c, "person", "—")}</td>
-              <td className="px-1 py-1">
-                <select aria-label={`Type of ${c.title}`} disabled={!canEdit} value={c.type} onChange={(e) => updateContent(c.id, { type: e.target.value })} className={cn(cell, "w-[120px]")}>
-                  {CONTENT_TYPES.map((t) => <option key={t}>{t}</option>)}
-                </select>
+          {items.map((c, i) => (
+            <tr
+              key={c.id}
+              onDragOver={(e) => { if (dragRow) { e.preventDefault(); setOverRow(c.id); } }}
+              onDrop={(e) => { e.preventDefault(); if (dragRow && dragRow !== c.id) moveRow(dragRow, c.id); setDragRow(undefined); setOverRow(undefined); }}
+              className={cn("border-b border-line last:border-0 hover:bg-hover/50", dragRow === c.id && "opacity-40", overRow === c.id && dragRow && dragRow !== c.id && "shadow-[inset_0_2px_0_var(--signal)]")}
+            >
+              <td className="w-6 px-0.5">
+                {canEdit && (
+                  <span draggable onDragStart={(e) => { setDragRow(c.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { setDragRow(undefined); setOverRow(undefined); }} aria-label={`Drag ${c.title} to reorder`} title="Drag to reorder" className="grid h-8 w-5 cursor-grab place-items-center text-ink-3 hover:text-ink active:cursor-grabbing">
+                    <GripVertical size={14} strokeWidth={1.5} />
+                  </span>
+                )}
               </td>
-              <td className="px-1 py-1"><input type="date" aria-label={`Shoot date of ${c.title}`} disabled={!canEdit} value={c.shootDate ?? ""} onChange={(e) => updateContent(c.id, { shootDate: e.target.value || undefined })} className={cn(cell, "w-[140px] font-mono")} /></td>
-              <td className="px-1 py-1"><input type="date" aria-label={`Publish date of ${c.title}`} disabled={!canEdit} value={c.publishDate ?? ""} onChange={(e) => updateContent(c.id, { publishDate: e.target.value || undefined })} className={cn(cell, "w-[140px] font-mono")} /></td>
-              <td className="px-1 py-1">
-                <select aria-label={`Status of ${c.title}`} disabled={!canEdit} value={c.status} onChange={(e) => updateContent(c.id, { status: e.target.value as ContentStatus })} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[c.status])}>
-                  {CONTENT_STATUSES.map((st) => <option key={st} value={st}>{CONTENT_STATUS_LABEL[st]}</option>)}
-                </select>
-              </td>
-              <td className="px-1 py-1">
-                <span className="flex items-center">
-                  <input key={`${c.id}-d-${c.driveUrl ?? ""}`} aria-label={`Drive link of ${c.title}`} disabled={!canEdit} defaultValue={c.driveUrl ?? ""} placeholder="Paste link" className={cn(cell, "w-[130px]")} onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (v === (c.driveUrl ?? "")) return;
-                    if (v && !url.test(v)) return toast("Paste a full link, starting https://");
-                    updateContent(c.id, { driveUrl: v || undefined });
-                  }} />
-                  {c.driveUrl && <PreviewLink url={c.driveUrl} label={c.title} />}
-                </span>
-              </td>
-              <td className="px-1 py-1">{text(c, "caption", "Caption…")}</td>
+              {cols.map((col) => <td key={col.key} className="px-1 py-1">{render(col, c, i)}</td>)}
               <td className="px-1 py-1 whitespace-nowrap">
                 <Button size="icon-sm" variant="ghost" aria-label={`Open ${c.title}`} onClick={() => onOpen(c.id)}><Pencil strokeWidth={1.5} /></Button>
                 {canDelete && <Button size="icon-sm" variant="ghost" aria-label={`Delete ${c.title}`} onClick={() => window.confirm(`Delete “${c.title}”? This can't be undone.`) && removeContent(c.id)}><Trash2 strokeWidth={1.5} /></Button>}
@@ -141,20 +250,19 @@ function ContentTable({ items, canEdit, canDelete, onOpen, onAdd }: { items: Con
         </tbody>
       </table>
       {canEdit && (
-        <button onClick={onAdd} className="flex w-full items-center gap-2 px-4 py-2.5 text-left fs-12.5 text-ink-3 hover:bg-hover hover:text-ink">
+        <button onClick={() => void onAdd()} className="flex w-full items-center gap-2 px-4 py-2.5 text-left fs-12.5 text-ink-3 hover:bg-hover hover:text-ink">
           <Plus size={14} strokeWidth={1.5} /> New item
         </button>
       )}
-      {!items.length && !canEdit && <p className="t-meta px-4 py-6 text-ink-3">No content planned yet.</p>}
+      {!items.length && !canEdit && <p className="t-meta px-4 py-6 text-ink-3">Nothing planned for this month yet.</p>}
     </div>
   );
 }
 
 /* ---------- Calendar: a month by publish date ---------- */
 
-function ContentMonth({ items, onOpen, onAdd }: { items: ContentItem[]; onOpen: (id: string) => void; onAdd?: (day: string) => void }) {
+function ContentMonth({ items, month, setMonth, onOpen, onAdd }: { items: ContentItem[]; month: string; setMonth: (m: string) => void; onOpen: (id: string) => void; onAdd?: (day: string) => void }) {
   const today = istDay(new Date().toISOString());
-  const [month, setMonth] = useState(today.slice(0, 7));
   const first = new Date(`${month}-01T12:00:00Z`);
   const start = new Date(first);
   start.setUTCDate(1 - ((first.getUTCDay() + 6) % 7)); // weeks start on Monday
@@ -164,7 +272,7 @@ function ContentMonth({ items, onOpen, onAdd }: { items: ContentItem[]; onOpen: 
     d.setUTCMonth(d.getUTCMonth() + n);
     setMonth(d.toISOString().slice(0, 7));
   };
-  const undated = items.filter((c) => !c.publishDate);
+  const undated = items.filter((c) => !c.publishDate && monthOf(c) === month);
   return (
     <div className="rounded-[16px] border border-line bg-surface p-3">
       <div className="mb-3 flex items-center gap-2">
@@ -272,7 +380,7 @@ function ContentForm({ item: c, canEdit, canDelete, onDeleted }: { item: Content
           <Input type="date" value={c.shootDate ?? ""} onChange={(e) => updateContent(c.id, { shootDate: e.target.value || undefined })} />
         </label>
         <label className={field}><span className={lab}>Publish date</span>
-          <Input type="date" value={c.publishDate ?? ""} onChange={(e) => updateContent(c.id, { publishDate: e.target.value || undefined })} />
+          <Input type="date" value={c.publishDate ?? ""} onChange={(e) => updateContent(c.id, { publishDate: e.target.value || undefined, ...(e.target.value && { month: e.target.value.slice(0, 7) }) })} />
         </label>
       </div>
       <label className={field}><span className={lab}>Status</span>

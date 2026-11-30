@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink, Link2, Trash2, UserRound } from "lucide-react"
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ScheduleMeet } from "../../components/schedule-meet";
+import { ClientName } from "../../components/client-name";
 import { DealStage } from "../../components/deal/deal-stage";
 import { Timeline } from "../../components/deal/timeline";
 import { EmptyState } from "../../components/empty-state";
@@ -87,7 +88,7 @@ export function ClientRoute() {
       <Cover company={c} canUpload={canEdit || runsProjects} className="mb-6 h-[160px] rounded-card md:h-[200px]" />
       <PageHeader
         eyebrow={[c.business ? BUSINESS_LABEL[c.business] : "Both businesses", isClient ? (c.clientSince ? `client since ${fmtDay(c.clientSince)}` : "client") : "prospect"].join(" · ")}
-        title={c.name}
+        title={<ClientName c={c} />}
         actions={<><ScheduleMeet companyId={c.id} /><Button onClick={() => useUi.getState().openComposer("deal", { business: c.business })}>New lead for them</Button></>}
       />
 

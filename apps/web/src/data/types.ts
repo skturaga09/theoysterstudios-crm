@@ -40,6 +40,8 @@ export type Company = {
   accountStatus?: AccountStatus;
   brandAssetsUrl?: string;
   subscription?: { plan: "monthly" | "quarterly"; services: string[]; startDate?: string; renewalDate?: string; retainerPaise?: number; paymentStatus: PaymentStatus };
+  contentColumns?: { id: string; label: string }[];
+  contentOrder?: string[];
 };
 
 export type Contact = {
@@ -84,6 +86,8 @@ export type Deal = {
   /** Wedding / event date (photography), YYYY-MM-DD. */
   eventDate?: string;
   requirements?: string;
+  /** A quotation made outside the CRM (Drive, Canva…). */
+  quoteUrl?: string | null;
   /** When to follow up next; null/absent = none scheduled. */
   nextFollowUpAt?: ISO | null;
   /** Payment stages (before GST); each becomes an invoice when it's due. */

@@ -84,10 +84,13 @@ export const CreateCompanySchema = z.object({
       paymentStatus: z.enum(PAYMENT_STATUSES).default("pending"),
     })
     .optional(),
+  /** The content table's own columns for this client, and the order of every column (built-in keys and ids). */
+  contentColumns: z.array(z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1, "Name the column").max(40) })).max(15).optional(),
+  contentOrder: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
 });
 export const UpdateCompanySchema = patchOf(CreateCompanySchema);
 /** What account managers (project managers) may change on a client: the workspace, not the sales record. */
-export const WORKSPACE_FIELDS = ["category", "accountStatus", "brandAssetsUrl", "subscription"] as const;
+export const WORKSPACE_FIELDS = ["category", "accountStatus", "brandAssetsUrl", "subscription", "contentColumns", "contentOrder"] as const;
 
 /** One piece of content on a marketing client's calendar. Table, calendar and kanban all read these. */
 const optionalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date").nullable().optional();
@@ -102,6 +105,10 @@ export const CreateContentSchema = z.object({
   driveUrl: z.string().trim().url("Enter a full web address, starting https://").max(2000).nullable().optional(),
   caption: z.string().trim().max(4000).optional(),
   position: z.number().optional(),
+  /** The month whose plan it belongs to ("2026-11"); follows the publish date when there is one. */
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+  /** Values of the client's own content columns, by column id. */
+  extra: z.record(z.string().max(40), z.string().trim().max(500)).refine((o) => Object.keys(o).length <= 15, "Too many columns").optional(),
 });
 export const UpdateContentSchema = patchOf(CreateContentSchema.omit({ companyId: true }));
 
@@ -142,6 +149,8 @@ export const CreateDealSchema = z.object({
   nextFollowUpAt: iso.nullable().optional(),
   /** The date of the enquiry, when it came in before it was entered (defaults to now). Reports count leads by it. */
   createdAt: iso.optional(),
+  /** A quotation made outside the CRM (a PDF on Drive, Canva…); null clears it. */
+  quoteUrl: z.string().trim().url("Paste a full link, starting https://").max(2000).nullable().optional(),
 });
 export const UpdateDealSchema = patchOf(CreateDealSchema).extend({
   lostReason: optionalText(240),

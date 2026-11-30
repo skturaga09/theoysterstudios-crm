@@ -2,7 +2,7 @@ import { istDay } from "@pinnacle/shared";
 import { Button, Input, MEET_ICON, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
 import { useState } from "react";
 import { useCrm } from "../data/store";
-import type { Activity } from "../data/types";
+import type { Activity, Deal } from "../data/types";
 import { api } from "../lib/api";
 import { IS_DEMO } from "../lib/demo";
 
@@ -45,8 +45,9 @@ export function ScheduleMeet({ companyId, dealId, title: suggested, size = "sm" 
               const start = `${f.day}T${f.time}:00+05:30`;
               const r = IS_DEMO
                 ? { meetLink: "https://meet.google.com/demo-link", activity: { id: `a-${Date.now()}`, type: "meeting", actorId: "sr", text: `scheduled a Google Meet: ${f.title}`, at: new Date().toISOString(), meetingAt: start, meetLink: "https://meet.google.com/demo-link", dealId, companyId: company?.id } as Activity }
-                : await api<{ meetLink: string; activity: Activity }>("/meetings", { method: "POST", body: { title: f.title.trim(), start, minutes: Number(f.minutes), guests, ...(f.notes.trim() && { notes: f.notes.trim() }), ...(dealId && { dealId }), ...(company && { companyId: company.id }) } });
-              useCrm.setState((x) => ({ activities: [r.activity, ...x.activities] }));
+                : await api<{ meetLink: string; activity: Activity; deal?: Deal }>("/meetings", { method: "POST", body: { title: f.title.trim(), start, minutes: Number(f.minutes), guests, ...(f.notes.trim() && { notes: f.notes.trim() }), ...(dealId && { dealId }), ...(company && { companyId: company.id }) } });
+              const booked = "deal" in r ? r.deal : undefined;
+              useCrm.setState((x) => ({ activities: [r.activity, ...x.activities], ...(booked && { deals: x.deals.map((d) => (d.id === booked.id ? booked : d)) }) }));
               setOpen(false);
               toast("Meeting booked · the client gets the Google invite", { action: { label: "Copy Meet link", onClick: () => void navigator.clipboard.writeText(r.meetLink) } });
             } catch (err) {

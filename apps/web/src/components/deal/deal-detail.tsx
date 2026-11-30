@@ -290,7 +290,7 @@ export function DealSide({ deal }: { deal: Deal }) {
   const s = useCrm();
   const contacts = s.contacts.filter((c) => c.companyId === deal.companyId);
   const company = s.companies.find((c) => c.id === deal.companyId);
-  const invoices = s.invoices.filter((i) => i.dealId === deal.id);
+  const invoices = s.invoices.filter((i) => i.dealId === deal.id && !i.cancelled);
   const files = company?.links ?? [];
   return (
     <div className="flex flex-col gap-6">

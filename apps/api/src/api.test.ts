@@ -601,6 +601,9 @@ describe("api", () => {
     const c = (await call("POST", "/content", { companyId: co.id, title: "Heart health tips", type: "Reel", publishDate: "2026-11-22", person: "Dr. Meera" }, "ok:am1@gmail.com")).json();
     expect(c).toMatchObject({ status: "planning", type: "Reel" });
     expect((await call("PATCH", `/content/${c.id}`, { status: "approval", publishDate: null }, "ok:am1@gmail.com")).json()).toMatchObject({ status: "approval" });
+    // Monthly plans, the client's own columns and the dragged order are kept.
+    expect((await call("PATCH", `/content/${c.id}`, { month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } }, "ok:am1@gmail.com")).json()).toMatchObject({ month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } });
+    expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-hook", label: "Hook" }], contentOrder: ["title", "col-hook", "status"] }, "ok:am1@gmail.com")).json()).toMatchObject({ contentColumns: [{ id: "col-hook", label: "Hook" }] });
     expect((await call("GET", `/content?companyId=${co.id}`)).json()[0].publishDate).toBeUndefined();
     expect((await call("POST", "/content", { companyId: co.id, title: "x", status: "Trail" })).statusCode).toBe(400);
     expect((await call("POST", "/content", { companyId: "nope", title: "x" })).statusCode).toBe(422);
@@ -691,6 +694,7 @@ describe("api", () => {
   it("schedules a Google Meet with a client on the organiser's calendar and logs it on the lead", async () => {
     const me = (await call("GET", "/me")).json();
     const co = (await call("POST", "/companies", { name: "Meet Client", ownerId: "sr" })).json();
+    const lead = (await call("POST", "/deals", { title: "Meet lead", companyId: co.id, valuePaise: 1, closeAt: "2026-12-30T00:00:00+05:30", ownerId: "sr", channel: "web" })).json();
     const body = { title: "Wedding planning call", start: new Date(Date.now() + 86400_000).toISOString(), minutes: 30, guests: ["Riya@Example.com"], companyId: co.id, notes: "Bring the shot list" };
     await call("PUT", "/setup/keys", { googleClientId: "123-abc.apps.googleusercontent.com", googleClientSecret: "GOCSPX-abcdefghijklmnopqrstuvwx" });
     await deps.db.collection("googleAccounts").deleteMany({ connectedBy: me.id });
@@ -699,7 +703,13 @@ describe("api", () => {
     expect((await call("POST", "/meetings", { ...body, start: "2020-01-01T10:00:00+05:30" })).statusCode).toBe(422); // in the past
     expect((await call("POST", "/meetings", { ...body, guests: ["not-an-email"] })).statusCode).toBe(400);
     const r = (await call("POST", "/meetings", body)).json();
-    expect(r).toMatchObject({ meetLink: "https://meet.google.com/abc-defg-hij", activity: { type: "meeting", companyId: co.id, meetLink: "https://meet.google.com/abc-defg-hij" } });
+    expect(r).toMatchObject({ meetLink: "https://meet.google.com/abc-defg-hij", activity: { type: "meeting", companyId: co.id, dealId: lead.id, meetLink: "https://meet.google.com/abc-defg-hij" } });
+    // The meeting becomes the client's open lead's next follow-up, so the pipeline shows it.
+    expect(r.deal).toMatchObject({ id: lead.id, nextFollowUpAt: new Date(body.start).toISOString() });
+    expect(r.deal.nextStep).toContain("Google Meet: Wedding planning call");
+    // A quotation made elsewhere can be attached to the lead, and removed.
+    expect((await call("PATCH", `/deals/${lead.id}`, { quoteUrl: "https://drive.google.com/file/d/q1/view" })).json().quoteUrl).toBe("https://drive.google.com/file/d/q1/view");
+    expect((await call("PATCH", `/deals/${lead.id}`, { quoteUrl: null })).json().quoteUrl).toBeUndefined();
     const req = sent.at(-1)!;
     expect(req.url).toContain("conferenceDataVersion=1");
     expect(req.url).toContain("sendUpdates=all"); // Google emails the client the invite

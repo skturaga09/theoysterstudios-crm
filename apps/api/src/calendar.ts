@@ -6,6 +6,7 @@
 import { accessOf, addDays, roleOf } from "@pinnacle/shared";
 import type { Db } from "mongodb";
 import type { Doc } from "./db";
+import { liveTaskFilter } from "./notifications";
 
 type Item = { uid: string; title: string; day?: string; at?: string; minutes?: number; url?: string; description?: string };
 
@@ -45,7 +46,7 @@ export async function feedFor(db: Db, member: Doc, site: string): Promise<Item[]
     for (const d of (p.deliverables as { id: string; name: string; dueDate?: string; status: string }[]) ?? [])
       if (d.dueDate && d.dueDate >= since && d.status !== "delivered") items.push({ uid: `deliverable-${p._id}-${d.id}`, title: `Due: ${d.name} · ${p.name}`, day: d.dueDate, url: `${site}/projects/${p._id}` });
   }
-  for (const t of await db.collection<Doc>("tasks").find({ assigneeId: me, done: false }).toArray())
+  for (const t of await db.collection<Doc>("tasks").find({ assigneeId: me, done: false, ...(await liveTaskFilter(db)) }).toArray())
     if (String(t.dueAt).slice(0, 10) >= since) items.push({ uid: `task-${t._id}`, title: `☐ ${t.title}`, at: String(t.dueAt), url: `${site}${t.projectId ? `/projects/${t.projectId}` : "/tasks"}` });
   if (accessOf(role, "sales") !== "none")
     for (const d of await db.collection<Doc>("deals").find({ ownerId: me, stage: { $nin: ["won", "lost"] }, nextFollowUpAt: { $type: "string" } }).toArray())

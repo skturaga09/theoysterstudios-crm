@@ -464,6 +464,13 @@ function scoped(st: CrmState): CrmState {
       activities: st.activities.filter((a) => (a.dealId ? dealIds.has(a.dealId) : a.companyId ? companyIds.has(a.companyId) : true)),
     };
   }
+  // Open tasks of a lost enquiry or a closed project aren't work any more: they leave every list (done ones stay as history).
+  const lost = new Set(st.deals.filter((d) => d.stage === "lost").map((d) => d.id));
+  const closed = new Set(st.projects.filter((p) => p.status === "closed").map((p) => p.id));
+  if (lost.size || closed.size) {
+    const tasks = out.tasks.filter((t) => t.done || !((t.dealId && lost.has(t.dealId)) || (t.projectId && closed.has(t.projectId))));
+    if (tasks.length !== out.tasks.length) out = { ...out, tasks };
+  }
   memo = { st, out };
   return out;
 }

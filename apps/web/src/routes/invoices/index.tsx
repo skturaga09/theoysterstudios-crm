@@ -16,7 +16,7 @@ import { useUi } from "../../lib/ui-store";
 
 const TONE = { draft: "mute", sent: "mute", partial: "warn", paid: "ok", overdue: "risk", cancelled: "mute", credited: "mute" } as const;
 const LABEL = { draft: "Draft", sent: "Sent", partial: "Partially paid", paid: "Paid", overdue: "Overdue", cancelled: "Cancelled", credited: "Credited" } as const;
-type Filter = "all" | "draft" | "outstanding" | "overdue" | "paid";
+type Filter = "all" | "draft" | "outstanding" | "overdue" | "paid" | "cancelled";
 
 export function InvoicesRoute() {
   const s = useCrm();
@@ -32,7 +32,8 @@ export function InvoicesRoute() {
       [...s.invoices]
         .map((i) => ({ i, st: invoiceStatus(i), t: invoiceTotals(i), co: s.companies.find((c) => c.id === i.companyId) }))
         .filter((r) =>
-          filter === "all" ? true : filter === "draft" ? r.st === "draft" : filter === "paid" ? r.st === "paid" : filter === "overdue" ? r.st === "overdue" : !["paid", "draft", "cancelled", "credited"].includes(r.st),
+          // Cancelled invoices stay on record but only show under Cancelled.
+          filter === "cancelled" ? r.st === "cancelled" : r.st === "cancelled" ? false : filter === "all" ? true : filter === "draft" ? r.st === "draft" : filter === "paid" ? r.st === "paid" : filter === "overdue" ? r.st === "overdue" : !["paid", "draft", "cancelled", "credited"].includes(r.st),
         )
         .sort((a, b) => +new Date(a.i.dueAt) - +new Date(b.i.dueAt)),
     [s.invoices, s.companies, filter],
@@ -68,6 +69,7 @@ export function InvoicesRoute() {
                 { value: "draft", label: "Drafts" },
                 { value: "paid", label: "Paid" },
                 { value: "all", label: "All" },
+                { value: "cancelled", label: "Cancelled" },
               ]}
             />
             {isManager && (

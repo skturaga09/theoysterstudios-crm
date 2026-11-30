@@ -31,3 +31,13 @@ export function greeting(d: Date = new Date()): string {
   if (h < 17) return "Good afternoon";
   return "Good evening";
 }
+
+/** "2026-11-30" ↔ "30/11/2026" */
+export const toDmy = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
+export function fromDmy(text: string): string | undefined {
+  const m = text.trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (!m) return undefined;
+  const iso = `${m[3]}-${m[2]!.padStart(2, "0")}-${m[1]!.padStart(2, "0")}`;
+  const d = new Date(`${iso}T12:00:00Z`);
+  return !Number.isNaN(+d) && d.toISOString().slice(0, 10) === iso ? iso : undefined; // 31/02 isn't a date
+}

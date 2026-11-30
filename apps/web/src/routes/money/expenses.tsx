@@ -1,4 +1,4 @@
-import { parseRupees, BUSINESS_SHORT, formatCompact, BUSINESSES, EXPENSE_CATEGORIES, fmtDate, formatFull, istDay, type Business, type ExpenseCategory } from "@pinnacle/shared";
+import { PEOPLE_COST_CATEGORIES, parseRupees, BUSINESS_SHORT, formatCompact, BUSINESSES, EXPENSE_CATEGORIES, fmtDate, formatFull, istDay, type Business, type ExpenseCategory } from "@pinnacle/shared";
 import { Button, cn, Input, MoneyText, Select, Table, TBody, TD, TH, THead, TR, toast } from "@pinnacle/ui";
 import { motion } from "motion/react";
 import { Big, Label, Tile, tile } from "../../components/bento";
@@ -8,6 +8,7 @@ import { Navigate } from "react-router";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { addExpense, removeExpense } from "../../data/finance";
+import { useFreelancers } from "../../data/people";
 import { defaultBusiness, useAccess, useCrm } from "../../data/store";
 import { downloadCsv } from "../../lib/download";
 
@@ -150,9 +151,17 @@ export function ExpensesRoute() {
 function AddExpense() {
   const projects = useCrm((s) => s.projects);
   const companies = useCrm((s) => s.companies);
-  const blank = () => ({ date: istDay(new Date()), category: "Freelancers & crew" as ExpenseCategory, description: "", vendor: "", amount: "", gst: "", business: defaultBusiness() as Business, projectId: "", companyId: "", receiptUrl: "" });
+  const freelancers = useFreelancers();
+  const blank = () => ({ date: istDay(new Date()), category: "Freelancers & crew" as ExpenseCategory, description: "", vendor: "", amount: "", gst: "", business: defaultBusiness() as Business, projectId: "", companyId: "", freelancerId: "", receiptUrl: "" });
   const [f, setF] = useState(blank);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  const clientName = (id: string) => companies.find((c) => c.id === id)?.name ?? "";
+  // Projects of the chosen client (and, for a freelancer, the ones they're on), named with their client:
+  // project names repeat ("Wedding", "Rebrand"), so a bare name sent payments to the wrong client.
+  const projectOptions = projects
+    .filter((p) => p.business === f.business && (!f.companyId || p.companyId === f.companyId) && (!f.freelancerId || p.crew.some((c) => c.freelancerId === f.freelancerId)))
+    .sort((a, b) => clientName(a.companyId).localeCompare(clientName(b.companyId)));
+  const people = PEOPLE_COST_CATEGORIES.includes(f.category);
   return (
     <form
       className="grid grid-cols-2 gap-2 md:grid-cols-6"
@@ -170,8 +179,9 @@ function AddExpense() {
           gstPaise: toPaise(f.gst),
           business: f.business,
           projectId: f.projectId || undefined,
-          // The project's client unless another was picked (the server fills it in the same way).
-          companyId: f.companyId || projects.find((p) => p.id === f.projectId)?.companyId || undefined,
+          // An expense on a project always counts against that project's client.
+          companyId: projects.find((p) => p.id === f.projectId)?.companyId || f.companyId || undefined,
+          ...(people && f.freelancerId && { freelancerId: f.freelancerId }),
           receiptUrl: f.receiptUrl.trim() || undefined,
         });
         setF({ ...blank(), date: f.date, business: f.business });
@@ -183,19 +193,26 @@ function AddExpense() {
         {EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
       </Select>
       <Input aria-label="What for" placeholder="What for" value={f.description} onChange={(e) => set({ description: e.target.value })} className="col-span-2 md:col-span-3" />
-      <Input aria-label="Paid to" placeholder="Paid to (optional)" value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className="md:col-span-2" />
+      {people && freelancers.length > 0 ? (
+        <Select aria-label="Freelancer" value={f.freelancerId} onChange={(e) => { const fr = freelancers.find((x) => x.id === e.target.value); set({ freelancerId: e.target.value, vendor: fr?.name ?? f.vendor, projectId: "" }); }} className="md:col-span-2">
+          <option value="">Paid to (not a freelancer)</option>
+          {freelancers.map((x) => <option key={x.id} value={x.id}>{x.name}{x.skill ? ` · ${x.skill}` : ""}</option>)}
+        </Select>
+      ) : (
+        <Input aria-label="Paid to" placeholder="Paid to (optional)" value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className="md:col-span-2" />
+      )}
       <Input aria-label="Amount before GST in rupees" inputMode="decimal" placeholder="₹ amount" value={f.amount} onChange={(e) => set({ amount: e.target.value })} className="font-mono" />
       <Input aria-label="GST paid in rupees" inputMode="decimal" placeholder="₹ GST" value={f.gst} onChange={(e) => set({ gst: e.target.value })} className="font-mono" />
       <Select aria-label="Business" className="md:col-span-2" value={f.business} onChange={(e) => set({ business: e.target.value as Business, projectId: "" })}>
         {BUSINESSES.map((b) => <option key={b} value={b}>{BUSINESS_SHORT[b]}</option>)}
       </Select>
-      <Select aria-label="Client" value={f.companyId || projects.find((p) => p.id === f.projectId)?.companyId || ""} onChange={(e) => set({ companyId: e.target.value })} className="col-span-2 md:col-span-3">
+      <Select aria-label="Client" value={f.companyId || projects.find((p) => p.id === f.projectId)?.companyId || ""} onChange={(e) => set({ companyId: e.target.value, projectId: projects.find((p) => p.id === f.projectId)?.companyId === e.target.value ? f.projectId : "" })} className="col-span-2 md:col-span-3">
         <option value="">No client</option>
         {companies.filter((c) => !c.business || c.business === f.business).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </Select>
-      <Select aria-label="Project" value={f.projectId} onChange={(e) => set({ projectId: e.target.value })} className="col-span-2 md:col-span-3">
+      <Select aria-label="Project" value={f.projectId} onChange={(e) => set({ projectId: e.target.value, companyId: projects.find((p) => p.id === e.target.value)?.companyId ?? f.companyId })} className="col-span-2 md:col-span-3">
         <option value="">No project (overheads)</option>
-        {projects.filter((p) => p.business === f.business).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        {projectOptions.map((p) => <option key={p.id} value={p.id}>{clientName(p.companyId)} · {p.name}</option>)}
       </Select>
       <Input aria-label="Receipt link" placeholder="Receipt link (Drive)" value={f.receiptUrl} onChange={(e) => set({ receiptUrl: e.target.value })} className="col-span-2 md:col-span-5" />
       <Button type="submit" variant="ink">Add expense</Button>

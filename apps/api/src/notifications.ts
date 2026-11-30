@@ -50,14 +50,22 @@ export async function leadAlerts(db: Db, now = new Date(), targetMinutes = 30) {
   return sent;
 }
 
+/** Open tasks still worth doing: not on a lost enquiry, not on a closed project. A Mongo filter to add to a task query. */
+export async function liveTaskFilter(db: Db) {
+  const lost = await db.collection<Doc>("deals").distinct("_id", { stage: "lost" });
+  const closed = await db.collection<Doc>("projects").distinct("_id", { status: "closed" });
+  return { dealId: { $nin: lost }, projectId: { $nin: closed } };
+}
+
 /** Each morning: everyone's tasks and follow-ups for today (and what's late); owners and Finance also get payments due. */
 export async function morningSummary(db: Db, now = new Date()) {
   const today = istDay(now);
   const endOfToday = `${addDays(today, 1)}T00:00:00+05:30`;
   const week = addDays(today, 7);
   const people = await db.collection<Doc>("members").find({ status: "active" }).toArray();
-  const tasks = await db.collection<Doc>("tasks").find({ done: false, dueAt: { $lt: endOfToday } }).toArray();
-  const approvals = await db.collection<Doc>("tasks").find({ done: false, approval: "pending" }).toArray();
+  const live = await liveTaskFilter(db);
+  const tasks = await db.collection<Doc>("tasks").find({ done: false, dueAt: { $lt: endOfToday }, ...live }).toArray();
+  const approvals = await db.collection<Doc>("tasks").find({ done: false, approval: "pending", ...live }).toArray();
   const deals = await db.collection<Doc>("deals").find({ stage: { $nin: ["won", "lost"] }, nextFollowUpAt: { $lt: endOfToday } }).toArray();
   const projects = await db.collection<Doc>("projects").find({ status: { $in: ["planning", "active"] } }).toArray();
   const stages = (await db.collection<Doc>("deals").find({ "schedule.0": { $exists: true } }).toArray()).flatMap((d) =>

@@ -36,6 +36,7 @@ import { useUi } from "../../lib/ui-store";
 import { ContentCalendar, STATUS_STYLE } from "./content";
 import { TaskLinks } from "../../components/task-links";
 import { ScheduleMeet } from "../../components/schedule-meet";
+import { ClientName } from "../../components/client-name";
 
 const STATUS_TONE: Record<AccountStatus, PillTone> = { active: "ok", onboarding: "warn", on_hold: "risk" };
 const PAY_TONE: Record<PaymentStatus, PillTone> = { paid: "ok", pending: "warn", overdue: "risk" };
@@ -204,7 +205,7 @@ export function MarketingClientRoute() {
       <header className="flex flex-wrap items-center gap-4">
         <ClientPhoto company={c} size="lg" className="size-16 fs-22" />
         <div className="min-w-0 flex-1">
-          <h1 className="t-title m-0 flex flex-wrap items-center gap-3 font-semibold">{c.name} <Pill tone={STATUS_TONE[st]}>{ACCOUNT_STATUS_LABEL[st]}</Pill></h1>
+          <h1 className="t-title m-0 flex flex-wrap items-center gap-3 font-semibold"><ClientName c={c} /> <Pill tone={STATUS_TONE[st]}>{ACCOUNT_STATUS_LABEL[st]}</Pill></h1>
           <p className="t-meta m-0 mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-2">
             <span>{c.category ?? c.industry ?? "Category not set"}</span>
             {contact?.phone && <a href={`tel:${contact.phone}`} className="inline-flex items-center gap-1 hover:text-ink"><Phone size={13} strokeWidth={1.5} />{contact.phone}</a>}
