@@ -52,7 +52,14 @@ export function TasksRoute() {
   const [showDone, setShowDone] = usePref<"yes" | "no">("tasks.showDone", "no");
   useCreateAction(() => useUi.getState().openComposer("task"));
 
+  // Lost leads aren't work: their tasks (done ones too) leave this page, as do tasks of a client whose every lead
+  // was lost. They stay in the lead's own history. All deals, not just this business's, decide who is still live.
+  const allDeals = useCrm.getState().deals;
+  const lostDeals = new Set(allDeals.filter((d) => d.stage === "lost").map((d) => d.id));
+  const liveClients = new Set(allDeals.filter((d) => d.stage !== "lost").map((d) => d.companyId));
+  const lostClient = (id?: string) => !!id && !liveClients.has(id) && allDeals.some((d) => d.companyId === id);
   const visible = tasks
+    .filter((t) => !(t.dealId && lostDeals.has(t.dealId)) && !(!t.dealId && !t.projectId && lostClient(t.companyId)))
     .filter((t) => who === "all" || (who.startsWith("role:") ? roleOf(s.members.find((m) => m.id === t.assigneeId)?.role ?? "") === who.slice(5) : t.assigneeId === (who === "me" ? ME_ID : who)))
     .filter((t) => priority === "any" || (t.priority ?? "normal") === priority)
     .sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt));

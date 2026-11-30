@@ -29,6 +29,7 @@ import { changeStage } from "../../lib/actions";
 import { useUi } from "../../lib/ui-store";
 import { Timeline } from "./timeline";
 import { ScheduleMeet } from "../schedule-meet";
+import { DocLink } from "./doc-link";
 
 const healthTone = { ok: "ok", warn: "warn", risk: "risk" } as const;
 const statusTone = { draft: "mute", sent: "mute", partial: "warn", paid: "ok", overdue: "risk", cancelled: "mute", credited: "mute" } as const;
@@ -219,6 +220,9 @@ export function DealProperties({ deal }: { deal: Deal }) {
           <Input type="date" aria-label="Event date" value={deal.eventDate ?? ""} onChange={(e) => s.updateDeal(deal.id, { eventDate: e.target.value || null })} className="h-8 w-[150px] font-mono" />
         </Prop>
       )}
+      <Prop label="Drive link">
+        <DocLink deal={deal} />
+      </Prop>
       <Prop label="Requirements">
         <Textarea key={`req-${deal.id}`} rows={2} defaultValue={deal.requirements ?? ""} placeholder="—" onBlur={(e) => e.target.value.trim() !== (deal.requirements ?? "") && s.updateDeal(deal.id, { requirements: e.target.value.trim() })} />
       </Prop>
