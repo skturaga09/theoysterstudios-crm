@@ -143,3 +143,35 @@ export function removeExpense(id: string) {
   set({ expenses: prev.filter((x) => x.id !== id) });
   save(api(`/expenses/${id}`, { method: "DELETE" }), () => set({ expenses: prev }));
 }
+
+/** Moves an expense to a service (project) — its client and business follow the project — or off one (null: client only). */
+export function updateExpense(id: string, patch: { projectId?: string | null; companyId?: string }) {
+  const prev = get().expenses;
+  const p = patch.projectId ? get().projects.find((x) => x.id === patch.projectId) : undefined;
+  const local = (e: Expense): Expense => {
+    const next = { ...e, ...patch, ...(p && { companyId: p.companyId, business: p.business }) } as Expense & { projectId?: string | null };
+    if (next.projectId === null) delete next.projectId;
+    return next as Expense;
+  };
+  set({ expenses: prev.map((x) => (x.id === id ? local(x) : x)) });
+  if (IS_DEMO) return;
+  api<Expense>(`/expenses/${id}`, { method: "PATCH", body: patch }).then(
+    (saved) => set((s) => ({ expenses: s.expenses.map((x) => (x.id === id ? saved : x)) })),
+    (err: Error) => {
+      set({ expenses: prev });
+      toast(`Couldn't move the expense — ${err.message}`);
+    },
+  );
+}
+
+/**
+ * Which client an expense counts for: its service's client when it has one (older entries could name a different
+ * client), else the client it was filed under. `problem` flags entries whose client and service disagree, or whose
+ * service was deleted, so they can be put right.
+ */
+export function expenseClient(e: Expense, projects = get().projects): { companyId?: string; problem?: "mismatch" | "gone" } {
+  if (!e.projectId) return { companyId: e.companyId };
+  const p = projects.find((x) => x.id === e.projectId);
+  if (!p) return { companyId: e.companyId, problem: "gone" };
+  return { companyId: p.companyId, ...(e.companyId && e.companyId !== p.companyId && { problem: "mismatch" as const }) };
+}

@@ -11,6 +11,7 @@ import { Timeline } from "../../components/deal/timeline";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { invoiceStatus, invoiceTotals, isOpen, sum } from "../../data/derive";
+import { expenseClient } from "../../data/finance";
 import { ME_ID } from "../../data/seed";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import { Cover } from "./client-cards";
@@ -31,6 +32,7 @@ export function ClientRoute() {
   const c = s.companies.find((x) => x.id === id);
   const canEdit = useCanEdit(c?.ownerId);
   const runsProjects = useAccess("projects") === "edit";
+  const seesMoney = useAccess("finance") === "edit";
   if (!c)
     return (
       <EmptyState
@@ -110,6 +112,7 @@ export function ClientRoute() {
             <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Projects · {projects.length}</h2>
             <ProjectList projects={projects} />
           </section>
+          {seesMoney && <ServiceCosts companyId={c.id} projects={projects} />}
           <section>
             <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Quotations & agreements · {quotes.length}</h2>
             {quotes.length ? (
@@ -319,6 +322,53 @@ function ClientLinks({ company, canEdit }: { company: Company; canEdit: boolean 
           <Input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="https://drive.google.com/…" className="font-mono" />
           <Button type="submit" size="sm" disabled={busy} className="self-end">Add link</Button>
         </form>
+      )}
+    </section>
+  );
+}
+
+/** What was spent on this client, service by service (each project), plus costs filed to the client without one. */
+export function ServiceCosts({ companyId, projects }: { companyId: string; projects: import("../../data/types").Project[] }) {
+  const s = useCrm();
+  const mine = s.expenses.filter((e) => expenseClient(e, s.projects).companyId === companyId);
+  const deal = (id?: string) => s.deals.find((d) => d.id === id);
+  const rows = [
+    ...projects.map((p) => ({ id: p.id, name: p.name, service: deal(p.dealId)?.service, link: `/projects/${p.id}`, items: mine.filter((e) => e.projectId === p.id) })),
+    { id: "none", name: "No specific service", service: undefined, link: undefined, items: mine.filter((e) => !e.projectId || !projects.some((p) => p.id === e.projectId)) },
+  ].filter((r) => r.id !== "none" || r.items.length);
+  const total = sum(mine.map((e) => e.amountPaise));
+  return (
+    <section>
+      <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Costs by service · {formatFull(total)}</h2>
+      {!mine.length ? (
+        <p className="t-dense m-0 text-ink-3">No expenses for this client yet. Add them under Expenses and pick this client's service.</p>
+      ) : (
+        <ul className="m-0 list-none border-t border-line p-0">
+          {rows.map((r) => (
+            <li key={r.id} className="border-b border-line py-2.5">
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  {r.link ? <Link to={r.link} className="t-dense font-medium hover:underline">{r.name}</Link> : <span className="t-dense font-medium text-ink-2">{r.name}</span>}
+                  {r.service && r.service !== r.name && <span className="fs-11.5 text-ink-3"> · {r.service}</span>}
+                </span>
+                <span className="font-mono fs-11.5 text-ink-3">{r.items.length} {r.items.length === 1 ? "expense" : "expenses"}</span>
+                <MoneyText paise={sum(r.items.map((e) => e.amountPaise))} />
+              </div>
+              {r.items.length > 0 && (
+                <ul className="m-0 mt-1 list-none p-0 pl-3">
+                  {[...r.items].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map((e) => (
+                    <li key={e.id} className="flex items-center gap-3 py-0.5 fs-12 text-ink-2">
+                      <span className="w-[72px] font-mono fs-11 text-ink-3">{fmtDate(e.date)}</span>
+                      <span className="min-w-0 flex-1 truncate">{e.category} · {e.description}</span>
+                      <span className="font-mono">{formatFull(e.amountPaise)}</span>
+                    </li>
+                  ))}
+                  {r.items.length > 6 && <li className="fs-11.5 text-ink-3"><Link to="/expenses" className="hover:underline">+{r.items.length - 6} more in Expenses</Link></li>}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

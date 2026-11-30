@@ -2,12 +2,13 @@ import { PEOPLE_COST_CATEGORIES, parseRupees, BUSINESS_SHORT, formatCompact, BUS
 import { Button, cn, Input, MoneyText, Select, Table, TBody, TD, TH, THead, TR, toast } from "@pinnacle/ui";
 import { motion } from "motion/react";
 import { Big, Label, Tile, tile } from "../../components/bento";
-import { Download, ExternalLink, Receipt, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, ExternalLink, Receipt, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Navigate } from "react-router";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
-import { addExpense, removeExpense } from "../../data/finance";
+import { addExpense, expenseClient, removeExpense, updateExpense } from "../../data/finance";
+import type { Expense } from "../../data/types";
 import { useFreelancers } from "../../data/people";
 import { defaultBusiness, useAccess, useCrm } from "../../data/store";
 import { downloadCsv } from "../../lib/download";
@@ -22,15 +23,18 @@ export function ExpensesRoute() {
   const months = [...new Set(s.expenses.map((e) => e.date.slice(0, 7)))].sort().reverse();
   const [month, setMonth] = useState(() => istDay(new Date()).slice(0, 7));
   const [category, setCategory] = useState<"all" | ExpenseCategory>("all");
+  const [onlyProblems, setOnlyProblems] = useState(false);
   if (!canSee) return <Navigate to="/" replace />;
 
+  // Entries filed under one client but another client's service, or under a service since deleted (any month).
+  const problems = s.expenses.filter((e) => expenseClient(e, useCrm.getState().projects).problem);
   const inMonth = s.expenses.filter((e) => month === "all" || e.date.startsWith(month));
-  const shown = inMonth.filter((e) => category === "all" || e.category === category).sort((a, b) => b.date.localeCompare(a.date));
+  const shown = (onlyProblems && problems.length ? problems : inMonth.filter((e) => category === "all" || e.category === category)).sort((a, b) => b.date.localeCompare(a.date));
   const total = inMonth.reduce((a, e) => a + e.amountPaise, 0);
   const gst = inMonth.reduce((a, e) => a + e.gstPaise, 0);
   const withReceipt = inMonth.filter((e) => e.receiptUrl).length;
   const project = (id?: string) => s.projects.find((p) => p.id === id)?.name ?? "";
-  const client = (id?: string) => s.companies.find((c) => c.id === id)?.name ?? "";
+  const client = (e: Expense) => s.companies.find((c) => c.id === expenseClient(e, s.projects).companyId)?.name ?? "";
   const byCategory = [...new Set(inMonth.map((e) => e.category))]
     .map((c) => ({ c, paise: inMonth.filter((e) => e.category === c).reduce((a, e) => a + e.amountPaise, 0) }))
     .sort((a, b) => b.paise - a.paise);
@@ -53,7 +57,7 @@ export function ExpensesRoute() {
               onClick={() =>
                 downloadCsv(`expenses-${month}`, [
                   ["Date", "Business", "Category", "Description", "Vendor", "Client", "Project", "Amount before GST (₹)", "GST (₹)", "Receipt"],
-                  ...shown.map((e) => [e.date, e.business ? BUSINESS_SHORT[e.business] : "", e.category, e.description, e.vendor ?? "", client(e.companyId), project(e.projectId), e.amountPaise / 100, e.gstPaise / 100, e.receiptUrl ?? ""]),
+                  ...shown.map((e) => [e.date, e.business ? BUSINESS_SHORT[e.business] : "", e.category, e.description, e.vendor ?? "", client(e), project(e.projectId), e.amountPaise / 100, e.gstPaise / 100, e.receiptUrl ?? ""]),
                 ])
               }
             >
@@ -100,9 +104,19 @@ export function ExpensesRoute() {
         <AddExpense />
       </section>
 
+      {problems.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card bg-warn-wash px-4 py-3 text-warn">
+          <AlertTriangle size={16} strokeWidth={1.75} />
+          <span className="t-dense min-w-0 flex-1">
+            <b>{problems.length} {problems.length === 1 ? "expense needs" : "expenses need"} checking</b> — filed under one client but another client's service, or under a service that was deleted. Pick the right service in the Client · service column.
+          </span>
+          <Button size="sm" onClick={() => setOnlyProblems(!onlyProblems)}>{onlyProblems ? "Show all" : "Show only these"}</Button>
+        </div>
+      )}
+
       <section className={tile}>
         <div className="mb-2 flex flex-wrap items-center gap-3">
-          <h2 className="t-eyebrow m-0 text-ink-3">{period} · {shown.length} {shown.length === 1 ? "expense" : "expenses"}</h2>
+          <h2 className="t-eyebrow m-0 text-ink-3">{onlyProblems && problems.length ? "To check" : period} · {shown.length} {shown.length === 1 ? "expense" : "expenses"}</h2>
           <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value as "all" | ExpenseCategory)} className="ml-auto w-[220px]">
             <option value="all">Every category</option>
             {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -117,7 +131,7 @@ export function ExpensesRoute() {
                 <TH>Date</TH>
                 <TH>Category</TH>
                 <TH>What</TH>
-                <TH>Client · project</TH>
+                <TH>Client · service</TH>
                 <TH align="right">Amount</TH>
                 <TH align="right">GST</TH>
                 <TH> </TH>
@@ -133,7 +147,7 @@ export function ExpensesRoute() {
                     {e.vendor && <span className="fs-11.5 text-ink-3"> · {e.vendor}</span>}
                     {e.receiptUrl && <a href={e.receiptUrl} target="_blank" rel="noreferrer" aria-label="Receipt" className="ml-1 inline-flex text-ink-3 hover:text-ink"><ExternalLink size={12} strokeWidth={1.5} /></a>}
                   </TD>
-                  <TD className="text-ink-2">{[client(e.companyId), project(e.projectId)].filter(Boolean).join(" · ") || "—"}</TD>
+                  <TD className="text-ink-2"><ServicePicker e={e} /></TD>
                   <TD align="right" numeric><MoneyText paise={e.amountPaise} /></TD>
                   <TD align="right" numeric className="text-ink-3">{e.gstPaise ? formatFull(e.gstPaise) : "—"}</TD>
                   <TD align="right"><Button size="icon-sm" variant="ghost" aria-label={`Delete ${e.description}`} onClick={() => removeExpense(e.id)}><Trash2 strokeWidth={1.5} /></Button></TD>
@@ -242,5 +256,49 @@ function AddExpense() {
       <Input aria-label="Receipt link" placeholder="Receipt link (Drive)" value={f.receiptUrl} onChange={(e) => set({ receiptUrl: e.target.value })} className="col-span-2 md:col-span-5" />
       <Button type="submit" variant="ink">Add expense</Button>
     </form>
+  );
+}
+
+/**
+ * Which client and service an expense counts for, changeable in place. Picking a service files it under that
+ * service's client; "no specific service" keeps it with the client only. Studio overheads (no client) stay as they are.
+ */
+function ServicePicker({ e }: { e: Expense }) {
+  const all = useCrm.getState();
+  const companies = useCrm((s) => s.companies);
+  const projects = all.projects;
+  const deals = all.deals;
+  const { companyId, problem } = expenseClient(e, projects);
+  if (!e.projectId && !e.companyId) return <span className="text-ink-3">Studio overheads</span>;
+  const service = (p: (typeof projects)[number]) => {
+    const d = deals.find((x) => x.id === p.dealId);
+    return d && (d.service || d.title) !== p.name ? `${p.name} · ${d.service || d.title}` : p.name;
+  };
+  const clientIds = [...new Set([...projects.map((p) => p.companyId), ...(companyId ? [companyId] : [])])];
+  const clients = clientIds.map((id) => companies.find((c) => c.id === id)).filter((c) => !!c).sort((a, b) => a.name.localeCompare(b.name));
+  const value = problem === "gone" ? "gone" : e.projectId ?? `client:${companyId}`;
+  return (
+    <span className="flex flex-col gap-0.5">
+      <Select
+        aria-label={`Client and service for ${e.description}`}
+        value={value}
+        onChange={(ev) => {
+          const v = ev.target.value;
+          if (v.startsWith("client:")) updateExpense(e.id, { projectId: null, companyId: v.slice(7) });
+          else if (v !== "gone") updateExpense(e.id, { projectId: v });
+          toast("Expense moved");
+        }}
+        className={cn("h-8 min-w-[220px] fs-12", problem && "ring-1 ring-warn")}
+      >
+        {problem === "gone" && <option value="gone" disabled>Deleted service — choose another</option>}
+        {clients.map((c) => (
+          <optgroup key={c.id} label={c.name}>
+            {projects.filter((p) => p.companyId === c.id).map((p) => <option key={p.id} value={p.id}>{c.name} · {service(p)}</option>)}
+            <option value={`client:${c.id}`}>{c.name} · no specific service</option>
+          </optgroup>
+        ))}
+      </Select>
+      {problem === "mismatch" && <span className="fs-11 text-warn">Was filed under {companies.find((c) => c.id === e.companyId)?.name ?? "another client"} — check it</span>}
+    </span>
   );
 }

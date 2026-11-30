@@ -971,6 +971,8 @@ export function buildApp({
     // A deleted project takes its checklist and the client's portal link with it; the deal and invoices stay.
     afterDelete: async (p) => {
       await db.collection("tasks").deleteMany({ projectId: p._id });
+      // Its costs stay with the client, no longer under a service that's gone.
+      await db.collection("expenses").updateMany({ projectId: p._id }, { $unset: { projectId: "" } });
       await db.collection("portalLinks").deleteMany({ projectId: p._id });
     },
   });
@@ -1445,15 +1447,15 @@ export function buildApp({
   // Expenses and profit are for Owners and Finance only.
   records("expenses", CreateExpenseSchema, UpdateExpenseSchema, () => ({ createdAt: now() }), {
     area: "finance",
-    // An expense on a project counts against that project's client too (client-wise profit).
+    // An expense on a project always belongs to that project's client and business, whatever else was sent:
+    // a client picked separately from the project once filed costs under one client and the service of another.
     check: async (next, existing) => {
-      const projectId = (next.projectId ?? existing?.projectId) as string | undefined;
-      if (projectId && !next.companyId && !existing?.companyId) {
-        const p = await db.collection<Doc>("projects").findOne({ _id: projectId });
-        if (!p) return "That project doesn't exist";
-        next.companyId = p.companyId;
-        next.business ??= p.business;
-      }
+      const projectId = (next.projectId === undefined ? existing?.projectId : next.projectId) as string | null | undefined;
+      if (!projectId || (existing && next.projectId === undefined && next.companyId === undefined && next.business === undefined)) return undefined;
+      const p = await db.collection<Doc>("projects").findOne({ _id: projectId });
+      if (!p) return "That project doesn't exist";
+      next.companyId = p.companyId;
+      next.business = p.business;
       return undefined;
     },
     scope: async (req) => (access(req, "finance") === "edit" ? undefined : NOTHING),

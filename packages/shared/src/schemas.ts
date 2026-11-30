@@ -445,7 +445,8 @@ export const CreateExpenseSchema = z.object({
   salaryMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
   receiptUrl: z.string().trim().url("Enter a full web address, starting https://").max(2000).optional(),
 });
-export const UpdateExpenseSchema = patchOf(CreateExpenseSchema);
+/** null takes an expense off its project (it stays with the client). */
+export const UpdateExpenseSchema = patchOf(CreateExpenseSchema).extend({ projectId: id.nullable().optional() });
 
 /* ---------- Freelancers and salaries ---------- */
 export const ID_TYPES = ["Aadhaar", "PAN", "Driving licence", "Voter ID", "Passport", "Other"] as const;

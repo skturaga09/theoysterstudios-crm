@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Navigate } from "react-router";
 import { PageHeader } from "../../components/page-header";
+import { expenseClient } from "../../data/finance";
 import { useAccess, useCrm } from "../../data/store";
 import { downloadCsv } from "../../lib/download";
 
@@ -94,7 +95,7 @@ export function ProfitRoute() {
       const revenue = inv.reduce((a, i) => a + invoiceTotals(i).subtotal - (i.credits ?? []).reduce((x, cr) => x + cr.taxablePaise, 0), 0);
       const received = inv.reduce((a, i) => a + i.payments.reduce((x, pmt) => x + pmt.amountPaise, 0), 0);
       const due = inv.reduce((a, i) => a + invoiceTotals(i).due, 0);
-      const cost = s.expenses.filter((e) => e.companyId === c.id).reduce((a, e) => a + e.amountPaise, 0);
+      const cost = s.expenses.filter((e) => expenseClient(e, s.projects).companyId === c.id).reduce((a, e) => a + e.amountPaise, 0);
       return { c, revenue, received, due, cost, profit: revenue - cost };
     })
     .filter((x) => x.revenue || x.cost || x.due)

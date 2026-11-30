@@ -29,6 +29,7 @@ import { useContentItems, type ContentItem } from "../../data/content";
 import { invoiceStatus, isMarketingClient } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
+import { ServiceCosts } from "../records/client";
 import type { Company } from "../../data/types";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
@@ -240,6 +241,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
   const s = useCrm();
   const contact = s.contacts.find((x) => x.companyId === c.id);
   const w = useWork()(c.id);
+  const seesMoney = useAccess("finance") === "edit";
   const [, setParams] = useSearchParams();
   const toContent = <button onClick={() => setParams({ tab: "content" })} className="t-meta text-ink-3 hover:text-ink">Content calendar →</button>;
   const row = "grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2 py-1.5 fs-12.5";
@@ -287,6 +289,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
       </div>
 
       <div className="flex flex-col gap-4">
+        {seesMoney && <section className={tile}><ServiceCosts companyId={c.id} projects={s.projects.filter((p) => p.companyId === c.id)} /></section>}
         <Card title={`Pending production · ${w.production.length}`} link={toContent}>
           <ContentList items={w.production} empty="Nothing waiting for a shoot or an edit." date="shootDate" />
         </Card>

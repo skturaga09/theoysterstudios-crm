@@ -599,6 +599,19 @@ describe("api", () => {
     expect((await call("PATCH", `/projects/${proj.id}`, { crew: [{ role: "Nobody" }] })).statusCode).toBe(400); // a member or a freelancer
     const paid = (await call("POST", "/expenses", { date: "2026-10-28", category: "Freelancers & crew", description: "Aniketh · Fee wedding", amountPaise: 10_000_00, projectId: proj.id, freelancerId: f.id }, "ok:fin1@gmail.com")).json();
     expect(paid).toMatchObject({ freelancerId: f.id, companyId: co.id });
+    // The project decides the client and business: a different client sent alongside it is corrected.
+    const other = (await call("POST", "/companies", { name: "Other Co", ownerId: "sr", business: "marketing" })).json();
+    const mixed = (await call("POST", "/expenses", { date: "2026-10-29", category: "Travel & stay", description: "Cab", amountPaise: 500_00, projectId: proj.id, companyId: other.id, business: "marketing" })).json();
+    expect(mixed).toMatchObject({ companyId: co.id, business: "photography" });
+    expect((await call("PATCH", `/expenses/${mixed.id}`, { companyId: other.id })).json().companyId).toBe(co.id);
+    expect((await call("PATCH", `/expenses/${mixed.id}`, { projectId: null })).json()).toMatchObject({ companyId: co.id }); // off the service, still the client's
+    // Deleting a project leaves its costs with the client.
+    const proj2 = (await call("POST", "/projects", { name: "Pre-wedding", business: "photography", companyId: co.id })).json();
+    const onProj2 = (await call("POST", "/expenses", { date: "2026-10-29", category: "Travel & stay", description: "Fuel", amountPaise: 300_00, projectId: proj2.id })).json();
+    await call("DELETE", `/projects/${proj2.id}`);
+    const after = (await call("GET", `/expenses/${onProj2.id}`)).json();
+    expect(after.projectId).toBeUndefined();
+    expect(after.companyId).toBe(co.id);
 
     // Salaries: owners and Finance only.
     expect((await call("PUT", `/salaries/${pm.id}`, { monthlyPaise: 45_000_00 }, "ok:fin1@gmail.com")).json()).toEqual({ memberId: pm.id, monthlyPaise: 45_000_00 });
