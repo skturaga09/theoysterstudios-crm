@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { Tile } from "../../components/bento";
 import { taskGroup } from "../../data/derive";
+import { onlyNew, openEvent, useMyEvents } from "../../data/my-events";
 import { ME_ID } from "../../data/seed";
 import { useCrm } from "../../data/store";
 import { trackSpotlight } from "../../lib/spotlight";
@@ -80,6 +81,7 @@ const KIND = {
 
 export function TodayRail() {
   const s = useCrm();
+  const myEvents = useMyEvents();
   const navigate = useNavigate();
   const today = istDay(new Date());
   const [now, setNow] = useState(() => istHours(new Date()));
@@ -89,8 +91,11 @@ export function TodayRail() {
   }, []);
   const company = (id?: string) => s.companies.find((c) => c.id === id)?.name;
   const dots: Dot[] = [
-    ...s.activities.filter((a) => a.type === "meeting" && a.meetingAt && istDay(a.meetingAt) === today).map((a): Dot => ({ id: `m${a.id}`, at: istHours(a.meetingAt!), label: a.text.replace(/^has a meeting with /, ""), kind: "meeting", go: () => navigate(a.dealId ? `/deals/${a.dealId}` : "/calendar") })),
+    // Your meetings today (older ones don't say whose they are, so they show for everyone).
+    ...s.activities.filter((a) => a.type === "meeting" && a.meetingAt && istDay(a.meetingAt) === today && (!a.memberIds || a.actorId === ME_ID || a.memberIds.includes(ME_ID))).map((a): Dot => ({ id: `m${a.id}`, at: istHours(a.meetingAt!), label: a.text.replace(/^has a meeting with /, ""), kind: "meeting", go: () => navigate(a.dealId ? `/deals/${a.dealId}` : "/calendar") })),
     ...s.conversations.filter((c) => c.channel === "calendar" && c.meetingAt && istDay(c.meetingAt) === today).map((c): Dot => ({ id: `c${c.id}`, at: istHours(c.meetingAt!), label: c.name, kind: "meeting", go: () => navigate(`/inbox/${c.id}`) })),
+    // The rest of my Google Calendar today — Meet calls made outside the CRM too; tapping joins the call.
+    ...onlyNew(myEvents, [...s.activities, ...s.conversations.filter((c) => c.channel === "calendar")]).filter((e) => !e.allDay && istDay(e.start) === today).map((e): Dot => ({ id: `g${e.id}`, at: istHours(e.start), label: e.title, kind: "meeting", go: () => openEvent(e) })),
     ...s.deals.filter((d) => d.ownerId === ME_ID && d.nextFollowUpAt && d.stage !== "won" && d.stage !== "lost" && istDay(d.nextFollowUpAt) === today).map((d): Dot => ({ id: `d${d.id}`, at: istHours(d.nextFollowUpAt!), label: company(d.companyId) ?? d.title, kind: "follow-up", go: () => useUi.getState().openDeal(d.id) })),
     ...s.tasks.filter((t) => t.assigneeId === ME_ID && !t.done && istDay(t.dueAt) === today).map((t): Dot => ({ id: `t${t.id}`, at: istHours(t.dueAt), label: t.title, kind: "task", go: () => navigate(t.projectId ? `/projects/${t.projectId}` : "/tasks") })),
   ].sort((a, b) => a.at - b.at);

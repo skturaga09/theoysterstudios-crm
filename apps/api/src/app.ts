@@ -58,7 +58,7 @@ import { portalView, type PortalLink } from "./portal";
 import { deletePhoto, fromDataUrl, savePhoto, type Photo } from "./photos";
 import { connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
 import { createCreditNote, createInvoice, financialYear, nextNumber } from "./invoices";
-import { createDriveFolder, shareWithDomain, exchangeGoogleCode, googleAccessToken, googleAuthorizeUrl, revokeGoogle, scheduleMeet, syncGoogle, type GoogleAccount } from "./google";
+import { createDriveFolder, shareWithDomain, exchangeGoogleCode, googleAccessToken, googleAuthorizeUrl, revokeGoogle, scheduleMeet, syncGoogle, type CalendarEvent, type GoogleAccount } from "./google";
 import { sendInstagram, authorizeUrl, exchangeCode, handleWebhook, newVerifyToken, subscribeMessages, validSignature, type Fetch, type InstagramIntegration, type SetupKeys } from "./instagram";
 
 /** `_id` → `id`, matching the web app's types. */
@@ -333,6 +333,7 @@ export function buildApp({
     if (req.member.role !== "admin" && acct.connectedBy !== req.member._id) return reply.code(403).send({ error: "Only an admin or the person who connected it can disconnect it" });
     await revokeGoogle(f, acct.refreshToken);
     await googleAccounts.deleteOne({ _id: acct._id });
+    await db.collection("calendarEvents").deleteMany({ account: acct.email }); // their copied meetings go too
     return reply.code(204).send();
   });
   /** Admins: check every connected account now instead of waiting for the next minute. */
@@ -385,6 +386,11 @@ export function buildApp({
     if (!validSignature(raw, req.headers["x-hub-signature-256"] as string | undefined, [keys.metaAppSecret, keys.instagramAppSecret])) return reply.code(401).send({ error: "Bad signature" });
     return handleWebhook(db, f, req.body as Parameters<typeof handleWebhook>[2]);
   });
+  /** My meetings from my connected Google Calendar (yesterday onwards), for my Calendar and Home. */
+  app.get("/calendar/mine", async (req) =>
+    (await db.collection<CalendarEvent>("calendarEvents").find({ memberId: req.member._id, start: { $gte: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } }).sort({ start: 1 }).limit(1000).toArray()).map(({ _id, memberId: _m, account: _a, ...e }) => ({ id: _id, ...e })),
+  );
+
   /* ---------- Google Meet: schedule a meeting with a client from the CRM, on your own Google Calendar ---------- */
   app.post("/meetings", async (req, reply) => {
     const m = z
@@ -425,6 +431,8 @@ export function buildApp({
         text: `scheduled a Google Meet: ${m.title} · ${label}`,
         meetingAt: new Date(m.start).toISOString(),
         meetLink: ev.meetLink,
+        eventId: ev.id,
+        memberIds: [req.member._id],
         at: now(),
       };
       await db.collection<Doc>("activities").insertOne(activity);
@@ -1509,10 +1517,13 @@ export function buildApp({
   const activities = db.collection<Doc>("activities");
   app.get("/activities", async (req) => {
     const { dealId } = z.object({ dealId: z.string().optional() }).parse(req.query);
-    if (access(req, "sales") === "none") return [];
+    const me = req.member._id;
+    // Meetings someone is in (booked by them, or on their connected calendar) always reach them.
+    const myMeetings = { type: "meeting", $or: [{ actorId: me }, { memberIds: me }] };
     const own = await ownDealIds(req);
-    // Sales limited to their own deals see those deals' activity, plus their own entries without a deal.
-    const scope = own ? { $or: [{ dealId: { $in: own } }, { dealId: { $exists: false }, actorId: req.member._id }] } : {};
+    // Sales limited to their own deals see those deals' activity, plus their own entries without a deal; roles
+    // without sales access see only their meetings.
+    const scope = access(req, "sales") === "none" ? myMeetings : own ? { $or: [{ dealId: { $in: own } }, { dealId: { $exists: false }, actorId: me }, myMeetings] } : {};
     // shortcut: the newest 2000 are loaded at sign-in; page older history when a deal's timeline needs it.
     return (await activities.find({ ...(dealId ? { dealId } : {}), ...scope }).sort({ at: -1 }).limit(2000).toArray()).map(out);
   });

@@ -300,7 +300,11 @@ async function syncCalendar(ctx: SyncContext, acct: GoogleAccount, token: string
     const guests = ev.attendees.filter((a) => a.email && !a.self && !a.resource && !ctx.ourEmails.has(a.email.toLowerCase()) && !ctx.ourDomains.has(domainOf(a.email.toLowerCase())));
     for (const g of guests) {
       const email = g.email!.toLowerCase();
-      if (!(await firstTime(ctx.db, `calendar:${ev.id}:${email}`))) continue;
+      if (!(await firstTime(ctx.db, `calendar:${ev.id}:${email}`))) {
+        // Already filed from a teammate's calendar: this person is in the meeting too.
+        await ctx.db.collection<Doc>("activities").updateMany({ eventId: ev.id }, { $addToSet: { memberIds: acct.connectedBy } } as never);
+        continue;
+      }
       const contact = await ctx.db.collection<Doc>("contacts").findOne({ email });
       const label = `${ev.summary || "Meeting"} · ${new Date(when).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: ev.start?.dateTime ? "short" : undefined })}`;
       if (contact) {
@@ -313,6 +317,8 @@ async function syncCalendar(ctx: SyncContext, acct: GoogleAccount, token: string
           ...(contact.companyId ? { companyId: contact.companyId } : {}),
           actorId: "calendar",
           meetingAt: new Date(when).toISOString(), // when it happens, for the CRM calendar
+          eventId: ev.id,
+          memberIds: [acct.connectedBy], // whose calendar it's on, so they always see it
           text: `has a meeting with ${contact.name}: ${label}`,
           at: new Date().toISOString(),
         });
@@ -323,6 +329,40 @@ async function syncCalendar(ctx: SyncContext, acct: GoogleAccount, token: string
     }
   }
   return stored;
+}
+
+/** A person's own Google Calendar meeting, copied in so it shows on their CRM Calendar and Home. */
+export type CalendarEvent = { _id: string; memberId: string; account: string; eventId: string; title: string; start: string; end?: string; allDay: boolean; meetLink?: string; htmlLink?: string; guests: number };
+
+/**
+ * Every meeting on the person's calendar from yesterday to 60 days ahead — Google Meet calls made outside the CRM
+ * included — replaces their previous copy, so new, moved and cancelled meetings follow within a minute.
+ */
+export async function mirrorCalendar(db: Db, f: Fetch, acct: GoogleAccount, token: string) {
+  const q = new URLSearchParams({ singleEvents: "true", orderBy: "startTime", maxResults: "250", timeMin: new Date(Date.now() - 86_400_000).toISOString(), timeMax: new Date(Date.now() + 60 * 86_400_000).toISOString() });
+  const page = await json(await f(`${CALENDAR}?${q}`, { headers: { authorization: `Bearer ${token}` } }));
+  type Ev = CalEvent & { end?: { dateTime?: string; date?: string }; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } };
+  const events: CalendarEvent[] = ((page.items as Ev[] | undefined) ?? [])
+    .filter((e) => e.status !== "cancelled" && (e.start?.dateTime || e.start?.date))
+    // Declined invitations aren't on their day.
+    .filter((e) => !e.attendees?.some((a) => a.self && (a as { responseStatus?: string }).responseStatus === "declined"))
+    .map((e) => ({
+      _id: `${acct.email}:${e.id}`,
+      memberId: acct.connectedBy,
+      account: acct.email,
+      eventId: e.id,
+      title: e.summary || "Busy",
+      start: e.start!.dateTime ?? `${e.start!.date}T00:00:00+05:30`,
+      ...(e.end && { end: e.end.dateTime ?? `${e.end.date}T00:00:00+05:30` }),
+      allDay: !e.start!.dateTime,
+      ...((e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === "video")?.uri) && { meetLink: e.hangoutLink ?? e.conferenceData!.entryPoints!.find((p) => p.entryPointType === "video")!.uri }),
+      ...(e.htmlLink && { htmlLink: e.htmlLink }),
+      guests: e.attendees?.filter((a) => !a.self && !a.resource).length ?? 0,
+    }));
+  const col = db.collection<CalendarEvent>("calendarEvents");
+  if (events.length) await col.bulkWrite(events.map((e) => ({ replaceOne: { filter: { _id: e._id }, replacement: e, upsert: true } })));
+  await col.deleteMany({ account: acct.email, _id: { $nin: events.map((e) => e._id) } });
+  return events.length;
 }
 
 /** One pass over every connected account. Errors on one account are recorded on it and don't stop the others. */
@@ -346,6 +386,7 @@ export async function syncGoogle(db: Db, f: Fetch) {
       const token = await googleAccessToken(db, f, keys, acct);
       stored += await syncGmail(ctx, acct, token);
       stored += await syncCalendar(ctx, acct, token);
+      await mirrorCalendar(db, f, acct, token);
       await db.collection<GoogleAccount>("googleAccounts").updateOne({ _id: acct._id }, { $set: { lastSyncAt: new Date().toISOString() }, $unset: { error: "" } });
     } catch (e) {
       const status = (e as { status?: number }).status;

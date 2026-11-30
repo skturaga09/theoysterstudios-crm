@@ -408,11 +408,19 @@ describe("auth", () => {
     g.events = [
       { id: "e1", status: "confirmed", summary: "Discovery call", created: "2026-10-14T09:00:00Z", start: { dateTime: "2099-01-10T10:00:00+05:30" }, attendees: [{ email: "studio@theoysterstudios.com", self: true }, { email: "New.Person@startup.io", displayName: "Neel" }] },
       { id: "e2", status: "confirmed", summary: "Review", start: { dateTime: "2099-01-11T10:00:00+05:30" }, attendees: [{ email: "asha@client.in" }] },
+      // Made outside the CRM: an internal Google Meet, and an invitation they declined.
+      { id: "e3", status: "confirmed", summary: "Team stand-up", start: { dateTime: "2099-01-12T09:30:00+05:30" }, end: { dateTime: "2099-01-12T10:00:00+05:30" }, hangoutLink: "https://meet.google.com/xyz-abcd-efg", attendees: [{ email: "studio@theoysterstudios.com", self: true }] },
+      { id: "e4", status: "confirmed", summary: "Skipped", start: { dateTime: "2099-01-13T09:30:00+05:30" }, attendees: [{ email: "studio@theoysterstudios.com", self: true, responseStatus: "declined" }] },
     ];
     expect((await syncGoogle(deps.db, fakeGoogle)).stored).toBe(2);
     convs = (await call("GET", "/conversations")).json();
     expect(convs.find((c: { handle: string }) => c.handle === "new.person@startup.io")).toMatchObject({ channel: "calendar", name: "Neel", subject: "Discovery call" });
     expect((await call("GET", "/activities")).json().some((a: { type: string; text: string }) => a.type === "meeting" && a.text.includes("Asha Rao"))).toBe(true);
+    // Every meeting on the connected calendar is copied in for that person (Google Meet links too), but not declined ones.
+    const mine = (await call("GET", "/calendar/mine", undefined, "ok:teammate@gmail.com")).json() as { title: string; meetLink?: string }[];
+    expect(mine.map((e) => e.title)).toEqual(["Discovery call", "Review", "Team stand-up"]);
+    expect(mine.find((e) => e.title === "Team stand-up")?.meetLink).toBe("https://meet.google.com/xyz-abcd-efg");
+    expect((await call("GET", "/calendar/mine")).json()).toEqual([]); // only your own
 
     // An expired access token is renewed with the refresh token.
     await deps.db.collection("googleAccounts").updateOne({ _id: "studio@theoysterstudios.com" } as never, { $set: { accessTokenExpiresAt: "2000-01-01T00:00:00Z" } });
@@ -678,6 +686,14 @@ describe("api", () => {
     expect(tasks.find((t) => t.title === "Create the month's creatives")?.assigneeId).toBe(ed.id);
     expect(tasks.find((t) => t.title === "Campaign setup")?.assigneeId).toBe(pm.id);
     expect(tasks.find((t) => t.title === "Kick-off call and onboarding")?.assigneeId).toBe("sr"); // no role: the manager
+
+    // Everyone sees the meetings they're in (from their calendar, or booked by them), even without access to leads.
+    await deps.db.collection<{ _id: string }>("activities").insertMany([
+      { _id: "act-meet-ed", type: "meeting", actorId: "calendar", memberIds: [ed.id], text: "has a meeting with Riya", meetingAt: "2026-12-02T05:30:00.000Z", at: "2026-11-30T05:30:00.000Z" },
+      { _id: "act-meet-other", type: "meeting", actorId: "calendar", memberIds: ["someone-else"], text: "has a meeting with Arjun", meetingAt: "2026-12-02T05:30:00.000Z", at: "2026-11-30T05:30:00.000Z" },
+      { _id: "act-note", type: "note", actorId: ed.id, text: "a note", at: "2026-11-30T05:30:00.000Z" },
+    ] as never);
+    expect((await call("GET", "/activities", undefined, "ok:editor1@gmail.com")).json().map((x: { id: string }) => x.id)).toEqual(["act-meet-ed"]);
 
     // The editor pastes the draft's link on their task: it goes to Under review and the manager hears about it.
     const creatives = tasks.find((t) => t.title === "Create the month's creatives") as unknown as { id: string };

@@ -461,7 +461,8 @@ function scoped(st: CrmState): CrmState {
       quotes: st.quotes.filter((q) => fits(q.business)),
       expenses: st.expenses.filter((e) => fits(e.business)),
       conversations: st.conversations.filter((c) => fits(c.business)),
-      activities: st.activities.filter((a) => (a.dealId ? dealIds.has(a.dealId) : a.companyId ? companyIds.has(a.companyId) : true)),
+      // A meeting is on someone's day whichever business it's for, so the switch doesn't hide it.
+      activities: st.activities.filter((a) => a.type === "meeting" || (a.dealId ? dealIds.has(a.dealId) : a.companyId ? companyIds.has(a.companyId) : true)),
     };
   }
   // Open tasks of a lost enquiry or a closed project aren't work any more: they leave every list (done ones stay as history).

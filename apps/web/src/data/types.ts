@@ -190,6 +190,10 @@ export type Activity = {
   meetingAt?: ISO;
   /** A Google Meet scheduled from the CRM: the link to join. */
   meetLink?: string;
+  /** Meetings: the team members in it (whose calendar it's on, or who booked it). */
+  memberIds?: ID[];
+  /** Meetings: the Google Calendar event it came from. */
+  eventId?: string;
 };
 
 export type Task = {

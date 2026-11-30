@@ -12,14 +12,15 @@ import { IS_DEMO } from "../../lib/demo";
 import { usePref } from "../../lib/hooks";
 import type { ProjectEvent } from "../../data/types";
 import { useFreelancers } from "../../data/people";
+import { onlyNew, useMyEvents } from "../../data/my-events";
 
 type Kind = "event" | "enquiry" | "meeting" | "task" | "followup" | "payment" | "deliverable";
-type Item = { id: string; kind: Kind; day: string; title: string; link: string; time?: string; clash?: boolean };
+type Item = { id: string; kind: Kind; day: string; title: string; link: string; time?: string; clash?: boolean; external?: boolean };
 
 const KIND: Record<Kind, { label: string; dot: string }> = {
   event: { label: "Weddings & functions", dot: "bg-signal" },
   enquiry: { label: "Enquiry dates", dot: "bg-ink-3" },
-  meeting: { label: "Client meetings", dot: "bg-[var(--cds-chart-categorical-2,#6b8afd)]" },
+  meeting: { label: "Meetings", dot: "bg-[var(--cds-chart-categorical-2,#6b8afd)]" },
   task: { label: "Tasks", dot: "bg-ink" },
   followup: { label: "Follow-ups", dot: "bg-warn" },
   payment: { label: "Payments due", dot: "bg-ok" },
@@ -39,6 +40,7 @@ export function CalendarRoute() {
   const [who, setWho] = usePref<"all" | "me">("calendar.who", "all");
   const [hidden, setHidden] = useState<Set<Kind>>(new Set());
   const mine = who === "me";
+  const myEvents = useMyEvents();
 
   // Who is booked on which day: the manager and crew of every project with a function that day, plus the
   // photographers and cinematographers named on that function.
@@ -82,11 +84,16 @@ export function CalendarRoute() {
       .map((d): Item => ({ id: `q-${d.id}`, kind: "enquiry", day: d.eventDate!, title: `Enquiry: ${d.title} (not booked)`, link: `/deals/${d.id}` })),
     // Client meetings from Google Calendar: with known contacts (activities) and new bookings (Inbox).
     ...s.activities
-      .filter((a) => a.type === "meeting" && a.meetingAt)
+      .filter((a) => a.type === "meeting" && a.meetingAt && (!mine || !a.memberIds || a.actorId === ME_ID || a.memberIds.includes(ME_ID)))
       .map((a): Item => ({ id: `m-${a.id}`, kind: "meeting", day: istDay(a.meetingAt!), time: time(a.meetingAt!), title: a.text.replace(/^has a meeting with /, "Meeting: "), link: a.dealId ? `/deals/${a.dealId}` : a.companyId ? `/clients/${a.companyId}` : "/calendar" })),
     ...s.conversations
       .filter((c) => c.channel === "calendar" && c.meetingAt)
       .map((c): Item => ({ id: `mc-${c.id}`, kind: "meeting", day: istDay(c.meetingAt!), time: time(c.meetingAt!), title: `Booking: ${c.name}${c.subject ? ` · ${c.subject}` : ""}`, link: `/inbox/${c.id}` })),
+    // Everything else on my own Google Calendar (team calls, Meet invites made outside the CRM). Opens in Google.
+    ...onlyNew(myEvents, [...s.activities, ...s.conversations.filter((c) => c.channel === "calendar")]).map((e): Item => ({
+      id: `g-${e.id}`, kind: "meeting", day: e.allDay ? e.start.slice(0, 10) : istDay(e.start), time: e.allDay ? undefined : time(e.start),
+      title: `${e.meetLink ? "Google Meet: " : ""}${e.title}`, link: e.meetLink ?? e.htmlLink ?? "https://calendar.google.com", external: true,
+    })),
     ...s.tasks
       .filter((t) => !t.done && (!mine || t.assigneeId === ME_ID))
       .map((t): Item => ({ id: `t-${t.id}`, kind: "task", day: istDay(t.dueAt), time: time(t.dueAt), title: t.title, link: t.projectId ? `/projects/${t.projectId}` : "/tasks" })),
@@ -192,11 +199,19 @@ export function CalendarRoute() {
         <ul className="m-0 list-none border-t border-line p-0">
           {on(picked).map((i) => (
             <li key={i.id}>
-              <Link to={i.link} className="flex items-center gap-3 border-b border-line py-2.5 hover:bg-hover">
-                <span className={cn("size-2 shrink-0 rounded-full", KIND[i.kind].dot)} />
-                <span className={cn("t-dense min-w-0 flex-1 truncate", i.clash && "text-risk")}>{i.clash && "⚠ Double-booked · "}{i.title}</span>
-                <span className="font-mono fs-11.5 text-ink-3">{i.time ?? KIND[i.kind].label}</span>
-              </Link>
+              {i.external ? (
+                <a href={i.link} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 border-b border-line py-2.5 hover:bg-hover">
+                  <span className={cn("size-2 shrink-0 rounded-full", KIND[i.kind].dot)} />
+                  <span className="t-dense min-w-0 flex-1 truncate">{i.title}</span>
+                  <span className="font-mono fs-11.5 text-ink-3">{i.time ?? "All day"}</span>
+                </a>
+              ) : (
+                <Link to={i.link} className="flex items-center gap-3 border-b border-line py-2.5 hover:bg-hover">
+                  <span className={cn("size-2 shrink-0 rounded-full", KIND[i.kind].dot)} />
+                  <span className={cn("t-dense min-w-0 flex-1 truncate", i.clash && "text-risk")}>{i.clash && "⚠ Double-booked · "}{i.title}</span>
+                  <span className="font-mono fs-11.5 text-ink-3">{i.time ?? KIND[i.kind].label}</span>
+                </Link>
+              )}
             </li>
           ))}
           {!on(picked).length && <li className="t-dense py-3 text-ink-3">Nothing on this day.</li>}
