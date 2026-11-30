@@ -151,6 +151,7 @@ export function ExpensesRoute() {
 function AddExpense() {
   const projects = useCrm((s) => s.projects);
   const companies = useCrm((s) => s.companies);
+  const deals = useCrm((s) => s.deals);
   const freelancers = useFreelancers();
   const blank = () => ({ date: istDay(new Date()), category: "Freelancers & crew" as ExpenseCategory, description: "", vendor: "", amount: "", gst: "", business: defaultBusiness() as Business, projectId: "", companyId: "", freelancerId: "", receiptUrl: "" });
   const [f, setF] = useState(blank);
@@ -161,6 +162,11 @@ function AddExpense() {
   const projectOptions = projects
     .filter((p) => p.business === f.business && (!f.companyId || p.companyId === f.companyId) && (!f.freelancerId || p.crew.some((c) => c.freelancerId === f.freelancerId)))
     .sort((a, b) => clientName(a.companyId).localeCompare(clientName(b.companyId)));
+  // Only confirmed clients (a booking confirmed or a project running), split by business, A–Z.
+  const confirmedIn = (b: Business) => {
+    const ids = new Set([...projects.filter((p) => p.business === b).map((p) => p.companyId), ...deals.filter((d) => d.stage === "won" && (d.business ?? "photography") === b).map((d) => d.companyId)]);
+    return companies.filter((c) => ids.has(c.id)).sort((x, y) => x.name.localeCompare(y.name));
+  };
   const people = PEOPLE_COST_CATEGORIES.includes(f.category);
   return (
     <form
@@ -206,9 +212,22 @@ function AddExpense() {
       <Select aria-label="Business" className="md:col-span-2" value={f.business} onChange={(e) => set({ business: e.target.value as Business, projectId: "" })}>
         {BUSINESSES.map((b) => <option key={b} value={b}>{BUSINESS_SHORT[b]}</option>)}
       </Select>
-      <Select aria-label="Client" value={f.companyId || projects.find((p) => p.id === f.projectId)?.companyId || ""} onChange={(e) => set({ companyId: e.target.value, projectId: projects.find((p) => p.id === f.projectId)?.companyId === e.target.value ? f.projectId : "" })} className="col-span-2 md:col-span-3">
+      {/* Value is "business|client": picking a client also sets which business the cost belongs to. */}
+      <Select
+        aria-label="Client"
+        value={(f.companyId || projects.find((p) => p.id === f.projectId)?.companyId) ? `${f.business}|${f.companyId || projects.find((p) => p.id === f.projectId)?.companyId}` : ""}
+        onChange={(e) => {
+          const [business, companyId = ""] = e.target.value ? e.target.value.split("|") : [f.business, ""];
+          set({ business: business as Business, companyId, projectId: projects.find((p) => p.id === f.projectId)?.companyId === companyId ? f.projectId : "" });
+        }}
+        className="col-span-2 md:col-span-3"
+      >
         <option value="">No client</option>
-        {companies.filter((c) => !c.business || c.business === f.business).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        {[f.business, ...BUSINESSES.filter((b) => b !== f.business)].map((b) => (
+          <optgroup key={b} label={`${BUSINESS_SHORT[b]} clients`}>
+            {confirmedIn(b).map((c) => <option key={c.id} value={`${b}|${c.id}`}>{c.name}</option>)}
+          </optgroup>
+        ))}
       </Select>
       <Select aria-label="Project" value={f.projectId} onChange={(e) => set({ projectId: e.target.value, companyId: projects.find((p) => p.id === e.target.value)?.companyId ?? f.companyId })} className="col-span-2 md:col-span-3">
         <option value="">No project (overheads)</option>
