@@ -1,8 +1,9 @@
 import * as D from "@radix-ui/react-dialog";
 import { TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { Button } from "./button";
+import { Input } from "./input";
 
 type Ask = { title: string; body: ReactNode; confirm: string; resolve: (ok: boolean) => void };
 const useConfirm = create<{ ask?: Ask }>(() => ({}));
@@ -40,5 +41,52 @@ export function Confirmer() {
         </D.Content>
       </D.Portal>
     </D.Root>
+  );
+}
+
+type AskText = { title: string; label: string; value?: string; placeholder?: string; hint?: ReactNode; confirm: string; resolve: (text: string | undefined) => void };
+const useAskText = create<{ ask?: AskText }>(() => ({}));
+
+/** Asks for a short piece of text (e.g. a column name) in our own dialog. Resolves the trimmed text, or undefined on Cancel. */
+export const textDialog = (o: Omit<AskText, "resolve">) =>
+  new Promise<string | undefined>((resolve) => {
+    useAskText.getState().ask?.resolve(undefined);
+    useAskText.setState({ ask: { ...o, resolve } });
+  });
+
+/** Mount once, next to <Confirmer />. */
+export function TextAsker() {
+  const ask = useAskText((s) => s.ask);
+  const answer = (text: string | undefined) => {
+    ask?.resolve(text);
+    useAskText.setState({ ask: undefined });
+  };
+  return (
+    <D.Root open={!!ask} onOpenChange={(o) => !o && answer(undefined)}>
+      <D.Portal>
+        <D.Overlay className="fixed inset-0 z-50 bg-[var(--scrim)] backdrop-blur-[2px]" />
+        <D.Content className="fixed top-1/2 left-1/2 z-50 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-card bg-surface p-5 shadow-pop">
+          {ask && <TextForm key={ask.title + (ask.value ?? "")} ask={ask} answer={answer} />}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+function TextForm({ ask, answer }: { ask: AskText; answer: (text: string | undefined) => void }) {
+  const [text, setText] = useState(ask.value ?? "");
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); answer(text.trim()); }}>
+      <D.Title className="m-0 fs-16 font-semibold text-ink">{ask.title}</D.Title>
+      <label className="mt-3 block">
+        <span className="t-meta mb-1 block text-ink-3">{ask.label}</span>
+        <Input autoFocus value={text} placeholder={ask.placeholder} maxLength={40} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <D.Description asChild><div className="t-meta mt-1.5 text-ink-3">{ask.hint}</div></D.Description>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button type="button" onClick={() => answer(undefined)}>Cancel</Button>
+        <Button type="submit" variant="ink">{ask.confirm}</Button>
+      </div>
+    </form>
   );
 }

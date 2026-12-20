@@ -1,4 +1,4 @@
-import { bootTextSize, bootTheme, Confirmer, Toaster, TooltipProvider } from "@pinnacle/ui";
+import { bootTextSize, bootTheme, Confirmer, TextAsker, Toaster, TooltipProvider } from "@pinnacle/ui";
 import { MotionConfig } from "motion/react";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
@@ -37,6 +37,7 @@ createRoot(document.getElementById("root")!).render(
         <Suspense>{isPrivacy ? <Privacy /> : isPortal ? <Portal /> : isSign ? <Sign /> : isEnquire ? <Enquire /> : import.meta.env.MODE === "preview" ? <Intro><App /></Intro> : <Intro><AuthGate><App /></AuthGate></Intro>}</Suspense>
         <Toaster />
         <Confirmer />
+        <TextAsker />
       </TooltipProvider>
     </MotionConfig>
   </StrictMode>,

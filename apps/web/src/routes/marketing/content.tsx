@@ -1,5 +1,5 @@
 import { CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, istDay, type ContentStatus } from "@pinnacle/shared";
-import { Button, cn, Input, Segmented, Select, Sheet, Textarea, toast, confirmDialog } from "@pinnacle/ui";
+import { Button, cn, Input, Segmented, Select, Sheet, Textarea, textDialog, toast, confirmDialog } from "@pinnacle/ui";
 import { CalendarDays, ChevronLeft, ChevronRight, Columns3, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { addContent, monthOf, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
@@ -46,16 +46,25 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
   const [openId, setOpenId] = useState<string>();
   const q = query.trim().toLowerCase();
   const mine = all.filter((c) => c.companyId === companyId);
-  const items = mine
-    .filter((c) => monthOf(c) === month)
-    .filter((c) => !q || [c.title, c.person, c.caption, c.type, ...Object.values(c.extra ?? {})].some((x) => x?.toLowerCase().includes(q)))
-    .sort(byOrder);
+  const matches = (c: ContentItem) => !q || [c.title, c.person, c.caption, c.type, ...Object.values(c.extra ?? {})].some((x) => x?.toLowerCase().includes(q));
+  const items = mine.filter((c) => monthOf(c) === month).filter(matches).sort(byOrder);
   const open = all.find((c) => c.id === openId);
   const add = async (patch: Partial<ContentItem> = {}) => {
     const last = items.at(-1)?.position;
     const saved = await addContent({ companyId, title: "New post", type: "Reel", status: "planning", month: patch.publishDate?.slice(0, 7) ?? month, ...(last !== undefined && { position: last + 10 }), ...patch });
     if (saved && view !== "table") setOpenId(saved.id);
     return saved;
+  };
+  /** From the New post buttons: in the table, the new row's title is selected, ready to type over. */
+  const addAndShow = async () => {
+    const at = items.length;
+    if (!(await add()) || view !== "table") return;
+    window.setTimeout(() => {
+      const cell = document.querySelector<HTMLInputElement>(`[data-cell="${at}:title"]`);
+      cell?.scrollIntoView({ block: "center", behavior: "smooth" });
+      cell?.focus();
+      cell?.select();
+    }, 60);
   };
   // Months that have posts, so the team can jump between plans.
   const months = [...new Set([...mine.map(monthOf), month])].sort();
@@ -70,7 +79,7 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
           </Select>
           <Button size="icon-sm" variant="ghost" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight strokeWidth={1.5} /></Button>
         </span>
-        {canEdit && <Button variant="ink" size="sm" onClick={() => void add()}><Plus strokeWidth={1.5} /> New post</Button>}
+        {canEdit && <Button variant="ink" size="sm" onClick={() => void addAndShow()}><Plus strokeWidth={1.5} /> New post</Button>}
         <label className="relative w-full max-w-[220px]">
           <Search size={14} strokeWidth={1.5} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
           <Input aria-label="Search content" placeholder="Search content" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 pl-8" />
@@ -90,15 +99,15 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
       </div>
 
       {view === "table" ? (
-        <ContentTable company={company} items={items} canEdit={canEdit} canDelete={canDelete} onOpen={setOpenId} onAdd={add} />
+        <ContentTable company={company} items={items} canEdit={canEdit} canDelete={canDelete} onOpen={setOpenId} onAdd={add} onNew={addAndShow} />
       ) : view === "calendar" ? (
-        <ContentMonth items={mine.filter((c) => !q || c.title.toLowerCase().includes(q))} month={month} setMonth={setMonth} onOpen={setOpenId} onAdd={canEdit ? (d) => void add({ publishDate: d }) : undefined} />
+        <ContentMonth items={mine.filter(matches)} month={month} setMonth={setMonth} onOpen={setOpenId} onAdd={canEdit ? (d) => void add({ publishDate: d }) : undefined} />
       ) : (
         <ContentKanban items={items} canEdit={canEdit} onOpen={setOpenId} />
       )}
 
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpenId(undefined)} eyebrow={open ? `${open.type} · ${CONTENT_STATUS_LABEL[open.status]}` : ""} title={open?.title ?? ""}>
-        {open && <ContentForm key={open.id} item={open} canEdit={canEdit} canDelete={canDelete} onDeleted={() => setOpenId(undefined)} />}
+        {open && <ContentForm key={open.id} item={open} columns={company?.contentColumns ?? []} canEdit={canEdit} canDelete={canDelete} onDeleted={() => setOpenId(undefined)} />}
       </Sheet>
     </div>
   );
@@ -108,7 +117,7 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
 
 type Col = { key: string; label: string; custom?: boolean };
 
-function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd }: { company?: Company; items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: (patch?: Partial<ContentItem>) => Promise<ContentItem | undefined> }) {
+function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew }: { company?: Company; items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: (patch?: Partial<ContentItem>) => Promise<ContentItem | undefined>; onNew: () => Promise<void> }) {
   const head = "px-2 py-2 text-left font-mono fs-10.5 font-normal tracking-wide text-ink-3 uppercase whitespace-nowrap";
   const cell = "h-8 w-full rounded-control border border-transparent bg-transparent px-2 fs-12.5 hover:border-line focus:border-line-2 focus:bg-surface focus:outline-none disabled:hover:border-transparent";
   const custom = company?.contentColumns ?? [];
@@ -186,18 +195,22 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd }: { c
     keys.splice(keys.indexOf(target), 0, from);
     void saveCompany(company, { contentOrder: keys });
   };
-  const addColumn = () => {
+  const addColumn = async () => {
     if (!company) return;
-    const label = window.prompt("Name the new column (e.g. Platform, Hook, Music)")?.trim();
-    if (!label) return;
     if (custom.length >= 15) return toast("Up to 15 extra columns");
-    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label: label.slice(0, 40) }] });
+    const label = await textDialog({ title: "Add a column", label: "Column name", placeholder: "e.g. Platform, Hook, Music", hint: "It's added to every month of this client's content.", confirm: "Add column" });
+    if (!label) return;
+    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label }] });
   };
-  const editColumn = (col: Col) => {
+  const editColumn = async (col: Col) => {
     if (!company) return;
-    const label = window.prompt(`Rename “${col.label}” — or clear the name to remove the column (what's typed in it is kept)`, col.label);
-    if (label === null) return;
-    void saveCompany(company, { contentColumns: label.trim() ? custom.map((c) => (c.id === col.key ? { ...c, label: label.trim().slice(0, 40) } : c)) : custom.filter((c) => c.id !== col.key) });
+    const label = await textDialog({ title: `Rename “${col.label}”`, label: "Column name", value: col.label, hint: "Clear the name to remove the column.", confirm: "Save" });
+    if (label === undefined || label === col.label) return;
+    if (!label) {
+      const sure = await confirmDialog({ title: `Remove the “${col.label}” column?`, body: "The column comes off every month of this client's content. What was typed in it stays saved, but out of sight.", confirm: "Remove column" });
+      if (!sure) return;
+    }
+    void saveCompany(company, { contentColumns: label ? custom.map((c) => (c.id === col.key ? { ...c, label } : c)) : custom.filter((c) => c.id !== col.key) });
   };
 
   return (
@@ -217,11 +230,11 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd }: { c
                 title={canDelete ? "Drag to move this column" : undefined}
                 className={cn(head, col.key === "title" && "min-w-[240px]", (col.key === "caption" || col.key === "person" || col.custom) && "min-w-[150px]", canDelete && "cursor-grab", overCol === col.key && dragCol && "shadow-[inset_2px_0_0_var(--signal)]")}
               >
-                {col.custom && canDelete ? <button type="button" onClick={() => editColumn(col)} className="uppercase hover:text-ink" title="Rename or remove">{col.label}</button> : col.label}
+                {col.custom && canDelete ? <button type="button" onClick={() => void editColumn(col)} className="uppercase hover:text-ink" title="Rename or remove">{col.label}</button> : col.label}
               </th>
             ))}
             <th className={head}>
-              {canDelete && company && <button type="button" onClick={addColumn} className="inline-flex items-center gap-1 normal-case text-ink-3 hover:text-ink" title="Add your own column"><Plus size={13} strokeWidth={1.5} /> Column</button>}
+              {canDelete && company && <button type="button" onClick={() => void addColumn()} className="inline-flex items-center gap-1 normal-case text-ink-3 hover:text-ink" title="Add your own column"><Plus size={13} strokeWidth={1.5} /> Column</button>}
             </th>
           </tr>
         </thead>
@@ -250,7 +263,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd }: { c
         </tbody>
       </table>
       {canEdit && (
-        <button onClick={() => void onAdd()} className="flex w-full items-center gap-2 px-4 py-2.5 text-left fs-12.5 text-ink-3 hover:bg-hover hover:text-ink">
+        <button type="button" onClick={() => void onNew()} className="flex w-full items-center gap-2 px-4 py-2.5 text-left fs-12.5 text-ink-3 hover:bg-hover hover:text-ink">
           <Plus size={14} strokeWidth={1.5} /> New item
         </button>
       )}
@@ -361,7 +374,7 @@ function ContentKanban({ items, canEdit, onOpen }: { items: ContentItem[]; canEd
 
 /* ---------- One post, every field ---------- */
 
-function ContentForm({ item: c, canEdit, canDelete, onDeleted }: { item: ContentItem; canEdit: boolean; canDelete: boolean; onDeleted: () => void }) {
+function ContentForm({ item: c, columns, canEdit, canDelete, onDeleted }: { item: ContentItem; columns: { id: string; label: string }[]; canEdit: boolean; canDelete: boolean; onDeleted: () => void }) {
   const field = "flex flex-col gap-1";
   const lab = "t-meta text-ink-3";
   return (
@@ -397,6 +410,20 @@ function ContentForm({ item: c, canEdit, canDelete, onDeleted }: { item: Content
           {c.driveUrl && <PreviewLink url={c.driveUrl} label={c.title} className="size-8" />}
         </span>
       </label>
+      {columns.length > 0 && (
+        <div className="grid grid-cols-2 gap-3">
+          {columns.map((col) => (
+            <label key={col.id} className={field}><span className={lab}>{col.label}</span>
+              <Input defaultValue={c.extra?.[col.id] ?? ""} onBlur={(e) => {
+                const next = e.target.value.trim();
+                if (next === (c.extra?.[col.id] ?? "")) return;
+                const { [col.id]: _, ...rest } = c.extra ?? {};
+                updateContent(c.id, { extra: next ? { ...rest, [col.id]: next } : rest });
+              }} />
+            </label>
+          ))}
+        </div>
+      )}
       <label className={field}><span className={lab}>Caption / content text</span>
         <Textarea rows={6} defaultValue={c.caption ?? ""} onBlur={(e) => e.target.value.trim() !== (c.caption ?? "") && updateContent(c.id, { caption: e.target.value.trim() || undefined })} />
       </label>
