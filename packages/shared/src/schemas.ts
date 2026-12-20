@@ -469,6 +469,8 @@ export const CreateFreelancerSchema = z.object({
   idType: z.enum(ID_TYPES).optional(),
   idNumber: z.string().trim().max(30).optional(),
   notes: optionalText(1000),
+  /** A salaried employee without a CRM login (kept with freelancers so they can be on a project's team). */
+  employee: z.boolean().optional(),
 });
 export const UpdateFreelancerSchema = patchOf(CreateFreelancerSchema);
 /**

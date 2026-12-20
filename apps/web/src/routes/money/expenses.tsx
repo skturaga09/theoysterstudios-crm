@@ -173,7 +173,7 @@ function AddExpense() {
   const projects = useCrm((s) => s.projects);
   const companies = useCrm((s) => s.companies);
   const deals = useCrm((s) => s.deals);
-  const freelancers = useFreelancers();
+  const freelancers = useFreelancers().filter((f) => !f.employee); // employees are paid from Team → Salaries
   const blank = () => ({ date: istDay(new Date()), category: "Freelancers & crew" as ExpenseCategory, description: "", vendor: "", amount: "", gst: "", business: defaultBusiness() as Business, projectId: "", companyId: "", freelancerId: "", receiptUrl: "" });
   const [f, setF] = useState(blank);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });

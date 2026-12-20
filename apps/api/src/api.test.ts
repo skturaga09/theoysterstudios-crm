@@ -702,6 +702,15 @@ describe("api", () => {
     expect((await call("GET", "/salaries")).json()).toContainEqual({ memberId: pm.id, monthlyPaise: 45_000_00 });
     expect((await call("GET", "/salaries", undefined, "ok:pm1@gmail.com")).statusCode).toBe(403);
     expect((await call("PUT", "/salaries/nobody", { monthlyPaise: 1 })).statusCode).toBe(404);
+    // An employee without a CRM login can be on the payroll; an ordinary freelancer can't.
+    const emp = (await call("POST", "/freelancers", { name: "Ravi", skill: "Editor", employee: true })).json();
+    const fl = (await call("POST", "/freelancers", { name: "Bobby", skill: "Cinematographer" })).json();
+    expect(emp.employee).toBe(true);
+    expect((await call("PUT", `/salaries/${emp.id}`, { monthlyPaise: 25_000_00 })).statusCode).toBe(200);
+    expect((await call("PUT", `/salaries/${fl.id}`, { monthlyPaise: 1 })).statusCode).toBe(404);
+    expect((await call("GET", "/salaries")).json()).toContainEqual({ memberId: emp.id, monthlyPaise: 25_000_00 });
+    expect((await call("DELETE", `/freelancers/${emp.id}`)).statusCode).toBe(204);
+    expect((await call("GET", "/salaries")).json().some((x: { memberId: string }) => x.memberId === emp.id)).toBe(false);
 
     // Staff documents: owners and Finance keep KYC details and ID proofs; nobody else sees them.
     const kyc = { pan: "abcde1234f", aadhaarLast4: "9012", bankAccount: "123456789012", bankIfsc: "hdfc0001234", upiId: "aniketh@okhdfcbank" };

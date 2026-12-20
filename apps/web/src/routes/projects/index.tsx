@@ -838,7 +838,8 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
         <Select aria-label="Person" value={who} onChange={(e) => setWho(e.target.value)}>
           <option value="">Add someone…</option>
           <optgroup label="Team">{members.map((m) => <option key={m.id} value={`m:${m.id}`}>{m.name}</option>)}</optgroup>
-          {!!freelancers.length && <optgroup label="Freelancers">{freelancers.map((f) => <option key={f.id} value={`f:${f.id}`}>{f.name}{f.skill ? ` · ${f.skill}` : ""}</option>)}</optgroup>}
+          {freelancers.some((f) => f.employee) && <optgroup label="Salaried staff">{freelancers.filter((f) => f.employee).map((f) => <option key={f.id} value={`f:${f.id}`}>{f.name}{f.skill ? ` · ${f.skill}` : ""}</option>)}</optgroup>}
+          {freelancers.some((f) => !f.employee) && <optgroup label="Freelancers">{freelancers.filter((f) => !f.employee).map((f) => <option key={f.id} value={`f:${f.id}`}>{f.name}{f.skill ? ` · ${f.skill}` : ""}</option>)}</optgroup>}
         </Select>
         {who && (
           <span className="flex flex-wrap gap-2">

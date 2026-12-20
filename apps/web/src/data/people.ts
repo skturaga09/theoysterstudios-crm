@@ -45,6 +45,17 @@ export async function saveFreelancer(f: Partial<Freelancer> & { name: string }) 
   }
 }
 
+/** Remove a freelancer or employee (their KYC details and documents go too). */
+export async function removeFreelancer(id: string) {
+  try {
+    if (!IS_DEMO) await api(`/freelancers/${id}`, { method: "DELETE" });
+    usePeople.setState((s) => ({ freelancers: s.freelancers.filter((f) => f.id !== id), salaries: Object.fromEntries(Object.entries(s.salaries).filter(([k]) => k !== id)) }));
+    return true;
+  } catch (e) {
+    toast(`Couldn't remove — ${(e as Error).message}`);
+  }
+}
+
 export async function setSalary(memberId: string, monthlyPaise: number) {
   const prev = usePeople.getState().salaries;
   usePeople.setState({ salaries: { ...prev, [memberId]: monthlyPaise } });

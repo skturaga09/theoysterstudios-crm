@@ -1,7 +1,7 @@
 import { formatFull, istDay, parseRupees } from "@pinnacle/shared";
 import { ID_TYPES } from "@pinnacle/shared/schemas";
-import { Avatar, Button, Input, Pill, Segmented, Select, Sheet, Table, TBody, TD, TH, THead, toast, TR } from "@pinnacle/ui";
-import { FileText, Plus, UserRound } from "lucide-react";
+import { Avatar, Button, confirmDialog, Input, Pill, Segmented, Select, Sheet, Table, TBody, TD, TH, THead, toast, TR } from "@pinnacle/ui";
+import { FileText, Plus, Trash2, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { AmountInput } from "../../components/amount-input";
@@ -9,7 +9,7 @@ import { EmptyState } from "../../components/empty-state";
 import { StaffDocuments } from "../../components/staff-documents";
 import { PageHeader } from "../../components/page-header";
 import { addExpense } from "../../data/finance";
-import { loadPeople, saveFreelancer, setSalary, usePeople } from "../../data/people";
+import { loadPeople, removeFreelancer, saveFreelancer, setSalary, usePeople } from "../../data/people";
 import { useAccess, useCrm } from "../../data/store";
 import type { Freelancer } from "../../data/types";
 import { usePref } from "../../lib/hooks";
@@ -42,7 +42,7 @@ export function TeamRoute() {
   const canPay = useAccess("finance") === "edit";
   const canEdit = useAccess("projects") === "edit";
   const loaded = usePeople((p) => p.loaded);
-  const freelancers = usePeople((p) => p.freelancers);
+  const freelancers = usePeople((p) => p.freelancers).filter((f) => !f.employee);
   const [tab, setTab] = usePref<"workload" | "freelancers" | "salaries">("team.tab", "workload");
   useEffect(() => void loadPeople(canPay), [canPay]);
   const shown = tab === "salaries" && !canPay ? "workload" : tab;
@@ -62,7 +62,7 @@ export function TeamRoute() {
 }
 
 function Freelancers({ canEdit, canPay }: { canEdit: boolean; canPay: boolean }) {
-  const freelancers = usePeople((p) => p.freelancers);
+  const freelancers = usePeople((p) => p.freelancers).filter((f) => !f.employee);
   const [openId, setOpenId] = useState<string>();
   const [adding, setAdding] = useState(false);
   const open = freelancers.find((f) => f.id === openId);
@@ -222,7 +222,10 @@ function Salaries() {
   const months = lastMonths(6);
   const [month, setMonth] = useState(months[0]!);
   const paidFor = (memberId: string) => s.expenses.find((e) => e.category === "Salaries" && e.memberId === memberId && e.salaryMonth === month);
-  const team = [...s.members].sort((a, b) => a.name.localeCompare(b.name));
+  const employees = usePeople((p) => p.freelancers).filter((f) => f.employee);
+  // CRM users, and employees on the payroll who don't sign in.
+  const team = [...s.members.map((m) => ({ id: m.id, name: m.name, title: m.title, employee: false })), ...employees.map((f) => ({ id: f.id, name: f.name, title: f.skill, employee: true }))].sort((a, b) => a.name.localeCompare(b.name));
+  const [adding, setAdding] = useState(false);
   const payroll = team.reduce((n, m) => n + (salaries[m.id] ?? 0), 0);
   const paid = team.reduce((n, m) => n + (paidFor(m.id)?.amountPaise ?? 0), 0);
   const [docsFor, setDocsFor] = useState<string>();
@@ -233,6 +236,7 @@ function Salaries() {
         <Select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-[180px]">
           {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
         </Select>
+        <Button size="sm" onClick={() => setAdding(true)}><Plus strokeWidth={1.5} /> Add employee</Button>
         <span className="t-dense text-ink-2">Payroll <b className="font-mono text-ink">{formatFull(payroll)}</b> · paid <b className="font-mono text-ok">{formatFull(paid)}</b> · pending <b className="font-mono text-risk">{formatFull(Math.max(0, payroll - paid))}</b></span>
       </div>
       <Table>
@@ -243,8 +247,8 @@ function Salaries() {
             const amount = salaries[m.id];
             return (
               <TR key={m.id}>
-                <TD><span className="flex items-center gap-2.5"><Avatar name={m.name} size="sm" /><span><span className="block font-medium">{m.name}</span><span className="fs-11.5 text-ink-3">{m.title}</span></span></span></TD>
-                <TD><SalaryField memberId={m.id} paise={amount} /></TD>
+                <TD><span className="flex items-center gap-2.5"><Avatar name={m.name} size="sm" /><span><span className="block font-medium">{m.name}</span><span className="fs-11.5 text-ink-3">{[m.title, m.employee && "no CRM login"].filter(Boolean).join(" · ")}</span></span></span></TD>
+                <TD><SalaryField key={amount ?? 0} memberId={m.id} paise={amount} /></TD>{/* key: shows a salary saved elsewhere (e.g. Add employee) */}
                 <TD>
                   {done ? (
                     <Pill tone="ok">Paid {done.date.slice(8)}/{done.date.slice(5, 7)} · {formatFull(done.amountPaise)}</Pill>
@@ -262,17 +266,62 @@ function Salaries() {
                     <span className="t-meta text-ink-3">Set a salary first</span>
                   )}
                 </TD>
-                <TD><Button size="sm" variant="ghost" onClick={() => setDocsFor(m.id)}><FileText strokeWidth={1.5} /> KYC & bank</Button></TD>
+                <TD>
+                  <span className="flex items-center gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setDocsFor(m.id)}><FileText strokeWidth={1.5} /> KYC & bank</Button>
+                    {m.employee && (
+                      <Button size="sm" variant="ghost" aria-label={`Remove ${m.name}`} onClick={async () => {
+                        const sure = await confirmDialog({ title: `Remove ${m.name}?`, body: "They come off the payroll, with their KYC details and documents. Salaries already paid stay in Expenses. This can't be undone.", confirm: "Remove employee" });
+                        if (sure && (await removeFreelancer(m.id))) toast(`${m.name} removed`);
+                      }}><Trash2 strokeWidth={1.5} /></Button>
+                    )}
+                  </span>
+                </TD>
               </TR>
             );
           })}
         </TBody>
       </Table>
       <Sheet open={!!docsMember} onOpenChange={(o) => !o && setDocsFor(undefined)} eyebrow={docsMember?.title || "Team member"} title={docsMember?.name ?? ""}>
-        {docsMember && <StaffDocuments who={{ kind: "member", id: docsMember.id }} name={docsMember.name} />}
+        {docsMember && <StaffDocuments who={{ kind: docsMember.employee ? "freelancer" : "member", id: docsMember.id }} name={docsMember.name} />}
       </Sheet>
-      <p className="t-meta mt-3 text-ink-3">Salaries, KYC and bank details are seen only by owners and Finance. Each payment is saved as a Salary expense, so it counts in Profit &amp; loss.</p>
+      <Sheet open={adding} onOpenChange={setAdding} eyebrow="Salaries" title="Add employee">
+        <AddEmployee onDone={() => setAdding(false)} />
+      </Sheet>
+      <p className="t-meta mt-3 text-ink-3">Employees who also use the CRM are added in Settings → Members, then appear here. Salaries, KYC and bank details are seen only by owners and Finance. Each payment is saved as a Salary expense, so it counts in Profit &amp; loss.</p>
     </>
+  );
+}
+
+/** Someone on the payroll who doesn't sign in to the CRM: name, role, phone and monthly salary. */
+function AddEmployee({ onDone }: { onDone: () => void }) {
+  const [f, setF] = useState({ name: "", skill: "", phone: "", salary: "" });
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!f.name.trim()) return toast("Add their name");
+        const monthly = f.salary.trim() ? parseRupees(f.salary) : undefined;
+        if (f.salary.trim() && !monthly) return toast("Enter the monthly salary in rupees, for example 25,000");
+        setBusy(true);
+        const saved = await saveFreelancer({ name: f.name.trim(), skill: f.skill.trim(), phone: f.phone.trim(), employee: true });
+        if (saved && monthly) await setSalary(saved.id, monthly);
+        setBusy(false);
+        if (saved) { toast(`${saved.name} added to the payroll`); onDone(); }
+      }}
+    >
+      <label className="flex flex-col gap-1.5"><span className="fs-12.5 font-medium">Name</span><Input autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ravi Kumar" /></label>
+      <label className="flex flex-col gap-1.5"><span className="fs-12.5 font-medium">Role</span><Input value={f.skill} onChange={(e) => setF({ ...f, skill: e.target.value })} placeholder="Editor, Photographer, Office assistant…" /></label>
+      <label className="flex flex-col gap-1.5"><span className="fs-12.5 font-medium">Phone</span><Input type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+91 98765 43210" className="font-mono" /></label>
+      <label className="flex flex-col gap-1.5"><span className="fs-12.5 font-medium">Monthly salary</span><AmountInput value={f.salary} onValue={(salary) => setF({ ...f, salary })} placeholder="25,000" /></label>
+      <p className="t-meta m-0 text-ink-3">They won't get a CRM login. To give someone access too, invite them in Settings → Members instead. KYC and bank details can be added after saving.</p>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
+        <Button type="submit" variant="ink" disabled={busy}>{busy ? "Saving…" : "Add employee"}</Button>
+      </div>
+    </form>
   );
 }
 

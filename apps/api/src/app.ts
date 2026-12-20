@@ -1525,6 +1525,7 @@ export function buildApp({
     // Their KYC details and documents go with them.
     afterDelete: async (f) => {
       await db.collection<Doc>("staffDetails").deleteOne({ _id: `freelancer:${f._id}` });
+      await db.collection<Doc>("salaries").deleteOne({ _id: f._id });
       await deleteStaffFiles(db, { staffId: `freelancer:${f._id}` });
     },
   });
@@ -1534,7 +1535,9 @@ export function buildApp({
   app.get("/salaries", { preHandler: mayChange("finance") }, async () => (await salaries.find().toArray()).map(({ _id, monthlyPaise }) => ({ memberId: _id, monthlyPaise })));
   app.put<{ Params: { memberId: string } }>("/salaries/:memberId", { preHandler: mayChange("finance") }, async (req, reply) => {
     const { monthlyPaise } = SalarySchema.parse(req.body);
-    if (!(await db.collection<Doc>("members").countDocuments({ _id: req.params.memberId }, { limit: 1 }))) return reply.code(404).send({ error: "Not found" });
+    // A team member, or an employee on the payroll without a CRM login.
+    const exists = (await db.collection<Doc>("members").countDocuments({ _id: req.params.memberId }, { limit: 1 })) || (await db.collection<Doc>("freelancers").countDocuments({ _id: req.params.memberId, employee: true }, { limit: 1 }));
+    if (!exists) return reply.code(404).send({ error: "Not found" });
     await salaries.updateOne({ _id: req.params.memberId }, { $set: { monthlyPaise, updatedAt: now() } }, { upsert: true });
     return { memberId: req.params.memberId, monthlyPaise };
   });

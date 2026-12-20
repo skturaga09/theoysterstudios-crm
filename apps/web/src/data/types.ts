@@ -134,7 +134,8 @@ export type Expense = {
 };
 
 /** Outside crew. Only owners see a full ID number; everyone else gets the last four digits. */
-export type Freelancer = { id: ID; name: string; phone?: string; skill?: string; idType?: string; idNumber?: string; notes?: string; createdAt: ISO };
+/** employee: on the payroll without a CRM login (Salaries tab), not a freelancer. */
+export type Freelancer = { id: ID; name: string; phone?: string; skill?: string; idType?: string; idNumber?: string; notes?: string; employee?: boolean; createdAt: ISO };
 
 export type Intent = "quote" | "meeting" | "question" | "other";
 
