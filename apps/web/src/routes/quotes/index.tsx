@@ -118,7 +118,7 @@ export function QuoteRoute() {
   const s = useCrm();
   const q = s.quotes.find((x) => x.id === id);
   const canEdit = useCanEdit(q?.ownerId);
-  if (!q) return <EmptyState icon={FileSignature} title="Quotation not found" body="It may belong to the other business — switch the top bar to Both." action={<Button asChild><Link to="/quotes">All quotations</Link></Button>} />;
+  if (!q) return <EmptyState icon={FileSignature} title="Quotation not found" body="It may have been removed, or the link is old." action={<Button asChild><Link to="/quotes">All quotations</Link></Button>} />;
 
   const co = s.companies.find((c) => c.id === q.companyId);
   const deal = s.deals.find((d) => d.id === q.dealId);

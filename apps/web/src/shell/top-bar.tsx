@@ -1,6 +1,5 @@
-import { BUSINESS_SHORT, type BusinessView } from "@pinnacle/shared";
-import { Button, Kbd, Segmented, Select, useCommandMenu } from "@pinnacle/ui";
-import { useAccess, useCrm } from "../data/store";
+import { Button, Kbd, useCommandMenu } from "@pinnacle/ui";
+import { useAccess } from "../data/store";
 import { useUi } from "../lib/ui-store";
 import { NotificationsBell } from "./notifications";
 import { CircleHelp, Menu, Plus, Search } from "lucide-react";
@@ -25,7 +24,6 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         <Kbd className="hidden sm:inline-flex">{isMac ? "⌘K" : "Ctrl K"}</Kbd>
       </button>
       <div className="ml-auto flex items-center gap-2">
-        <BusinessSwitch />
         <Button asChild variant="ghost" size="icon-sm" aria-label="Playbook: how to use the CRM" title="Playbook">
           <Link to="/settings/playbook"><CircleHelp strokeWidth={1.5} /></Link>
         </Button>
@@ -46,25 +44,5 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         </Button>
       </div>
     </div>
-  );
-}
-
-const VIEWS: { value: BusinessView; label: string }[] = [
-  { value: "all", label: "Both" },
-  { value: "photography", label: BUSINESS_SHORT.photography },
-  { value: "marketing", label: BUSINESS_SHORT.marketing },
-];
-
-/** Which business every screen shows. A dropdown on phones, a segmented control otherwise. */
-function BusinessSwitch() {
-  const view = useCrm((s) => s.businessView);
-  const set = useCrm.getState().setBusinessView;
-  return (
-    <>
-      <Segmented label="Business" value={view} onChange={set} options={VIEWS} className="hidden md:inline-flex" />
-      <Select aria-label="Business" value={view} onChange={(e) => set(e.target.value as BusinessView)} className="md:hidden">
-        {VIEWS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-      </Select>
-    </>
   );
 }

@@ -44,7 +44,6 @@ export type ConvertInput = {
 interface CrmState {
   /** Which business the screens show: one of them, or both. Remembered on this device. */
   businessView: BusinessView;
-  setBusinessView: (v: BusinessView) => void;
   workspace: Workspace;
   /** Each business's stages (Settings → Pipelines & stages). */
   pipelines: Pipelines;
@@ -159,26 +158,11 @@ async function pullProject(dealId: string) {
   toast(`Project started · ${tasks.length} tasks from the ${project.business === "marketing" ? "marketing" : "wedding"} checklist`);
 }
 
-const VIEW_KEY = "oyster.businessView";
-const savedView = (): BusinessView => {
-  try {
-    const v = localStorage.getItem(VIEW_KEY);
-    return v === "photography" || v === "marketing" ? v : "all";
-  } catch {
-    return "all";
-  }
-};
 
 const raw = create<CrmState>((set, get) => ({
-  businessView: savedView(),
-  setBusinessView: (v) => {
-    set({ businessView: v });
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      /* private window: the choice just isn't remembered */
-    }
-  },
+  // shortcut: always "all" since the top-bar switch was removed (each business has its own pages); the per-business
+  // filtering in scoped() stays dormant. Delete it with businessView if the switch isn't coming back.
+  businessView: "all",
   workspace: SAMPLE_WORKSPACE,
   pipelines: DEFAULT_PIPELINES,
   channels: CHANNEL_STATUS,

@@ -135,7 +135,7 @@ export function CompaniesRoute() {
               {cards.map(({ r }, i) => <ClientCard key={r.id} company={r} index={i} onOpen={() => setOpened(r.id)} />)}
             </div>
           ) : (
-            <EmptyState icon={Building2} title="No clients here" body="Try another filter, or switch the top bar to Both businesses." />
+            <EmptyState icon={Building2} title="No clients here" body="Try another filter." />
           )}
           <ClientPanel company={s.companies.find((c) => c.id === opened)} onClose={() => setOpened(undefined)} />
         </>
@@ -161,14 +161,12 @@ export function CompaniesRoute() {
             <Menu>
               <MenuTrigger asChild><BulkButton>Change stage <ChevronDown size={13} strokeWidth={1.5} /></BulkButton></MenuTrigger>
               <MenuContent>
-                {s.businessView === "all" ? (
-                  <p className="t-meta m-0 max-w-[240px] px-3 py-2 text-ink-3">Pick Photography or Marketing in the top bar first — each has its own stages.</p>
-                ) : (
-                  runFor(s.pipelines, s.businessView).map((st) => (
+                {/* This page is the photography studio's clients, so its stages; a marketing lead is left alone. */}
+                {runFor(s.pipelines, "photography").map((st) => (
                     <MenuItem
                       key={st.id}
                       onSelect={() => {
-                        const targets = rows.filter((r) => ids.includes(r.id) && r.best && isOpen(r.best));
+                        const targets = rows.filter((r) => ids.includes(r.id) && r.best && isOpen(r.best) && (r.best.business ?? "photography") === "photography");
                         targets.forEach((r) => useCrm.getState().moveDeal(r.best!.id, st.id));
                         toast(`${targets.length} best deals moved to ${st.label}`);
                         clear();
@@ -176,8 +174,7 @@ export function CompaniesRoute() {
                     >
                       {st.label}
                     </MenuItem>
-                  ))
-                )}
+                  ))}
               </MenuContent>
             </Menu>
             <Menu>

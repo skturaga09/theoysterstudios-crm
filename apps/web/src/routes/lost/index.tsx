@@ -16,7 +16,7 @@ import { downloadCsv } from "../../lib/download";
  */
 export function LostRoute() {
   const me = useMe();
-  const s = useCrm(); // lostDeals follows the business switch
+  const s = useCrm();
   const companies = useAllCrm((x) => x.companies);
   const contacts = useAllCrm((x) => x.contacts);
   const [query, setQuery] = useState("");

@@ -14,8 +14,8 @@ import { downloadCsv } from "../../lib/download";
 type Summary = ReturnType<typeof ownerSummary>;
 
 /**
- * The owner's view of both businesses: sales, projects, money and the team, for this month. The top bar's
- * business switch narrows it; viewing Both adds a side-by-side of the two businesses.
+ * The owner's view of both businesses: sales, projects, money and the team, for this month, with a side-by-side
+ * of the two businesses.
  */
 export function DashboardRoute() {
   const me = useMe();
