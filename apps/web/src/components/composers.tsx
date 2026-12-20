@@ -1,5 +1,5 @@
 import { parseRupees, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn } from "@pinnacle/shared";
-import { Segmented, Button, Input, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
+import { cn, Segmented, Button, Input, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -210,13 +210,71 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
           {s.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </Select>
       </Field>
-      <Field label="Linked deal">
-        <Select value={deal} onChange={(e) => setDeal(e.target.value)}>
-          <option value="">None</option>
-          {s.deals.map((d) => <option key={d.id} value={d.id}>{s.companies.find((c) => c.id === d.companyId)?.name} — {d.title}</option>)}
-        </Select>
-      </Field>
+      <ClientSearch value={deal} onChange={setDeal} />
     </form>
+  );
+}
+
+/**
+ * "Client" for a new task: type part of the client's name, the service or the contact person and pick from the
+ * matches (↑ ↓ Enter work), instead of scrolling one long dropdown. Holds the chosen lead's id; × clears it.
+ */
+function ClientSearch({ value, onChange }: { value: string; onChange: (dealId: string) => void }) {
+  const s = useCrm();
+  const [q, setQ] = useState("");
+  const [at, setAt] = useState(0);
+  const label = (d: Deal) => ({ client: s.companies.find((c) => c.id === d.companyId)?.name ?? "—", service: d.title, person: s.contacts.find((c) => c.id === d.contactId)?.name });
+  const picked = s.deals.find((d) => d.id === value);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = words.length
+    ? s.deals
+        .map((d) => ({ d, l: label(d) }))
+        .filter(({ l }) => words.every((w) => [l.client, l.service, l.person].some((x) => x?.toLowerCase().includes(w))))
+        .sort((a, b) => a.l.client.localeCompare(b.l.client))
+        .slice(0, 8)
+    : [];
+  const choose = (id: string) => { onChange(id); setQ(""); setAt(0); };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id="task-client-label" className="fs-12.5 font-medium">Client</span>
+      {picked ? (
+        <div className="flex items-center gap-2 rounded-control bg-sunken px-3 py-2 t-dense">
+          <span className="min-w-0 flex-1 truncate"><span className="font-medium">{label(picked).client}</span><span className="text-ink-3"> · {picked.title}</span></span>
+          <button type="button" onClick={() => onChange("")} aria-label="Remove the client" className="text-ink-3 hover:text-ink"><X size={14} strokeWidth={1.5} /></button>
+        </div>
+      ) : (
+        <>
+          <Input
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setAt(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(matches.length - 1, i + 1)); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
+              else if (e.key === "Enter" && matches[at]) { e.preventDefault(); choose(matches[at].d.id); }
+            }}
+            placeholder="Search client, service or contact person"
+            aria-labelledby="task-client-label"
+            role="combobox"
+            aria-expanded={matches.length > 0}
+            aria-controls="task-client-results"
+            aria-autocomplete="list"
+          />
+          {words.length > 0 && (
+            <ul id="task-client-results" role="listbox" aria-labelledby="task-client-label" className="m-0 flex list-none flex-col gap-px rounded-control border border-line bg-surface p-1">
+              {matches.length ? matches.map(({ d, l }, i) => (
+                <li key={d.id} role="option" aria-selected={i === at}>
+                  <button type="button" onClick={() => choose(d.id)} onMouseEnter={() => setAt(i)} className={cn("flex w-full flex-col rounded-[6px] px-2.5 py-1.5 text-left", i === at && "bg-sunken")}>
+                    <span className="t-dense font-medium">{l.client}</span>
+                    <span className="fs-11.5 text-ink-3">{[d.title, l.person].filter(Boolean).join(" · ")}</span>
+                  </button>
+                </li>
+              )) : <li className="px-2.5 py-1.5 fs-12 text-ink-3">No client matches “{q.trim()}”.</li>}
+            </ul>
+          )}
+          <span className="fs-11.5 text-ink-3">Optional. Leave empty for a task that isn't about a client.</span>
+        </>
+      )}
+    </div>
   );
 }
 
