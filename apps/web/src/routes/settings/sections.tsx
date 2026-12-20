@@ -1,6 +1,6 @@
 import { parseRupees, CHANNEL_LABEL, CHANNELS, DEFAULT_NOTIFICATION_PREFERENCES, formatCompact, gstState, parseCsv, toCsv, type Channel, type NotificationKind, type NotificationPreferences, type RoutingRule, BUSINESS_LABEL, BUSINESSES, type Business, type PipelineStage, type Pipelines } from "@pinnacle/shared";
 import type { Workspace } from "@pinnacle/shared/schemas";
-import { Button, ChannelChip, cn, Input, Pill, Segmented, Select, toast, CHANNEL_ICON } from "@pinnacle/ui";
+import { Button, ChannelChip, cn, confirmDialog, Input, Pill, Segmented, Select, toast, CHANNEL_ICON } from "@pinnacle/ui";
 import { ArrowDown, ArrowRight, ArrowUp, Download, Plus, RefreshCw, Trash2, Unplug, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useSearchParams } from "react-router";
@@ -471,7 +471,8 @@ export function RoutingRoute() {
                       size="icon-sm"
                       variant="ghost"
                       aria-label={`Delete rule ${i + 1}`}
-                      onClick={() => {
+                      onClick={async () => {
+                        if (!(await confirmDialog({ title: `Delete rule ${i + 1}?`, body: "New leads stop being routed by it straight away.", confirm: "Delete rule" }))) return;
                         setRouting(rules.filter((x) => x.id !== r.id));
                         toast("Rule deleted", { action: { label: "Undo", onClick: () => setRouting(rules) } });
                       }}

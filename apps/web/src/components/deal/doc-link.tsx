@@ -1,4 +1,4 @@
-import { Input, toast } from "@pinnacle/ui";
+import { confirmDialog, Input, toast } from "@pinnacle/ui";
 import { FolderOpen, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useCanEdit, useCrm } from "../../data/store";
@@ -54,7 +54,7 @@ export function DocLink({ deal }: { deal: Deal }) {
       {canEdit && (
         <>
           <button type="button" aria-label="Change the Drive link" title="Change the link" onClick={() => setEditing(true)} className="ml-1 grid size-4 place-items-center rounded-full hover:bg-surface"><Pencil size={10} strokeWidth={2} /></button>
-          <button type="button" aria-label="Remove the Drive link" title="Remove the link" onClick={() => (useCrm.getState().updateDeal(deal.id, { quoteUrl: null }), toast("Link removed"))} className="grid size-4 place-items-center rounded-full hover:bg-surface"><X size={10} strokeWidth={2} /></button>
+          <button type="button" aria-label="Remove the Drive link" title="Remove the link" onClick={async () => { if (await confirmDialog({ title: "Remove the Drive link?", body: "The quotation & documents link comes off this deal. The Drive folder itself isn't touched.", confirm: "Remove link" })) { useCrm.getState().updateDeal(deal.id, { quoteUrl: null }); toast("Link removed"); } }} className="grid size-4 place-items-center rounded-full hover:bg-surface"><X size={10} strokeWidth={2} /></button>
         </>
       )}
       <LinkViewer url={viewing ? url : undefined} label={`${deal.title} · quotation & documents`} onClose={() => setViewing(false)} />

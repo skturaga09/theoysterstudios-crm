@@ -343,6 +343,8 @@ function TaskRow({ t }: { t: Task }) {
 function TaskCard({ t }: { t: Task }) {
   const { toggle, finishing, done, assignee, company } = useTaskBits(t);
   const g = taskGroup(t);
+  const members = useCrm((s) => s.members);
+  const canAssign = useCanAssign(); // admins and managers hand tasks to someone else, as in the list
   return (
     <motion.li
       layout
@@ -359,9 +361,15 @@ function TaskCard({ t }: { t: Task }) {
           <div className="mt-0.5 fs-11.5 text-ink-3">{company?.name ?? "Internal"}</div>
         </div>
       </div>
-      <div className="mt-3 flex items-center gap-2 pl-6.5">
+      <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5">
         {t.done ? <DoneBy t={t} short /> : <Pill tone={g === "overdue" ? "risk" : g === "today" ? "warn" : "mute"}>{dueLabel(t)}</Pill>}
-        {assignee && <Avatar name={assignee.name} me={assignee.id === ME_ID} size="sm" className="ml-auto" />}
+        {canAssign && !t.done ? (
+          <Select aria-label={`Who does ${t.title}`} value={t.assigneeId} onChange={(e) => useCrm.getState().updateTask(t.id, { assigneeId: e.target.value })} className="ml-auto h-7 w-auto min-w-[9em] max-w-full fs-12">
+            {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </Select>
+        ) : (
+          assignee && <Avatar name={assignee.name} me={assignee.id === ME_ID} size="sm" className="ml-auto" />
+        )}
       </div>
     </motion.li>
   );

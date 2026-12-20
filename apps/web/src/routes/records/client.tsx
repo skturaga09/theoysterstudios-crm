@@ -1,5 +1,5 @@
 import { BUSINESS_LABEL, CHANNEL_LABEL, fmtDate, fmtDay, formatFull } from "@pinnacle/shared";
-import { Avatar, Button, ChannelChip, Input, MoneyText, Pill, Textarea, toast } from "@pinnacle/ui";
+import { Avatar, Button, ChannelChip, confirmDialog, Input, MoneyText, Pill, Textarea, toast } from "@pinnacle/ui";
 import { ArrowLeft, ExternalLink, Link2, Pencil, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -301,7 +301,7 @@ function ClientLinks({ company, canEdit }: { company: Company; canEdit: boolean 
             <a href={l.url} target="_blank" rel="noreferrer" className="t-dense min-w-0 flex-1 truncate hover:underline">{l.label}</a>
             <ExternalLink size={12} strokeWidth={1.5} className="text-ink-3" />
             {canEdit && (
-              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} disabled={busy} onClick={() => void save(links.filter((_, k) => k !== i), "Link removed")}>
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} disabled={busy} onClick={async () => { if (await confirmDialog({ title: `Remove the link “${l.label}”?`, body: "It comes off this client. The file or page itself isn't touched.", confirm: "Remove link" })) void save(links.filter((_, k) => k !== i), "Link removed"); }}>
                 <Trash2 strokeWidth={1.5} />
               </Button>
             )}

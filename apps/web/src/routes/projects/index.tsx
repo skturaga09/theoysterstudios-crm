@@ -568,7 +568,7 @@ function Functions({ p, set, tasks }: { p: Project; set: (patch: Partial<Project
               <Input type="date" aria-label={`${e.name} date`} value={e.date ?? ""} onChange={(x) => change(e.id, { date: x.target.value || undefined })} className="h-8 w-[150px]" />
               <Input aria-label={`${e.name} duration`} placeholder="Duration, e.g. 6 hrs" {...text(e, "duration")} className="h-8 w-[170px]" />
               <Input aria-label={`${e.name} venue`} placeholder="Venue" {...text(e, "venue")} className="h-8 min-w-0 flex-1 basis-[160px]" />
-              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.name}`} onClick={() => set({ events: p.events.filter((x) => x.id !== e.id) })}><Trash2 strokeWidth={1.5} /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${e.name}?`, body: "This function, with its date, venue and crew counts, comes off the project.", confirm: "Remove function" })) set({ events: p.events.filter((x) => x.id !== e.id) }); }}><Trash2 strokeWidth={1.5} /></Button>
             </div>
             <div className="mt-2 flex flex-col gap-2 pl-1">
               <CrewSlot label="Photographers" count={e.photo} names={e.photoCrew} onChange={(photo, photoCrew) => change(e.id, { photo, photoCrew })} />
@@ -770,7 +770,7 @@ function Deliverables({ p, set }: { p: Project; set: (patch: Partial<Project>) =
               {DELIVERABLE_STATUSES.map((x) => <option key={x} value={x}>{DELIVERABLE_LABEL[x]}</option>)}
             </Select>
             <span className="w-full sm:w-[220px]"><UrlField value={d.url} label={`${d.name} link`} placeholder="Drive / gallery link" onSave={(url) => change(d.id, { url })} /></span>
-            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${d.name}`} onClick={() => set({ deliverables: p.deliverables.filter((x) => x.id !== d.id) })}><Trash2 strokeWidth={1.5} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${d.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${d.name}?`, body: "This deliverable and its status and link come off the project.", confirm: "Remove deliverable" })) set({ deliverables: p.deliverables.filter((x) => x.id !== d.id) }); }}><Trash2 strokeWidth={1.5} /></Button>
           </li>
         ))}
       </ul>
@@ -817,7 +817,7 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
                   className="h-8 w-[110px] font-mono"
                 />
               )}
-              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} onClick={() => set({ crew: p.crew.filter((_, k) => k !== i) })}><Trash2 strokeWidth={1.5} /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} onClick={async () => { if (await confirmDialog({ title: `Take ${name} off the team?`, body: "They come off this project's team, with any fee agreed here. Payments already made stay in Expenses.", confirm: "Remove from team" })) set({ crew: p.crew.filter((_, k) => k !== i) }); }}><Trash2 strokeWidth={1.5} /></Button>
             </li>
           );
         })}
@@ -895,7 +895,7 @@ function Links({ p, set }: { p: Project; set: (patch: Partial<Project>) => void 
               <input type="checkbox" checked={!!l.client} onChange={(e) => set({ links: p.links.map((x, k) => (k === i ? { ...x, client: e.target.checked || undefined } : x)) })} className="size-3.5 accent-[var(--ink)]" />
               Client sees
             </label>
-            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} onClick={() => set({ links: p.links.filter((_, k) => k !== i) })}><Trash2 strokeWidth={1.5} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} onClick={async () => { if (await confirmDialog({ title: `Remove the link “${l.label}”?`, body: "It comes off this project (and the client's page, if they could see it). The file or page itself isn't touched.", confirm: "Remove link" })) set({ links: p.links.filter((_, k) => k !== i) }); }}><Trash2 strokeWidth={1.5} /></Button>
           </li>
         ))}
         {!p.links.length && <li className="t-dense text-ink-3">Drive folders, shot lists, briefs, galleries…</li>}
@@ -1007,7 +1007,7 @@ function ClientPortal({ p, canShare }: { p: Project; canShare: boolean }) {
           {canShare && (
             <span className="flex gap-3">
               <button className="t-meta text-ink-3 hover:text-ink" disabled={busy} onClick={() => void make(true)}>Replace link</button>
-              <button className="t-meta text-risk hover:underline" disabled={busy} onClick={() => void off()}>Turn off</button>
+              <button className="t-meta text-risk hover:underline" disabled={busy} onClick={async () => { if (await confirmDialog({ title: "Turn off the client link?", body: "The client's link stops working at once. Making a new one later gives a different link to share.", confirm: "Turn off link" })) void off(); }}>Turn off</button>
             </span>
           )}
         </div>

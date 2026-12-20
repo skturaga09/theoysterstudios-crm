@@ -1,5 +1,5 @@
 import { embedOf } from "@pinnacle/shared";
-import { Button, cn, Input, toast } from "@pinnacle/ui";
+import { Button, cn, confirmDialog, Input, toast } from "@pinnacle/ui";
 import { ExternalLink, Link2, Play, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
@@ -86,7 +86,7 @@ export function TaskLinks({ t, canEdit, compact }: { t: Task; canEdit: boolean; 
             </span>
           </button>
           <a href={l.url} target="_blank" rel="noreferrer" aria-label={`Open ${l.label} in a new tab`} className="grid size-7 place-items-center text-ink-3 hover:text-ink"><ExternalLink size={13} strokeWidth={1.5} /></a>
-          {canEdit && <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} onClick={() => save(links.filter((_, k) => k !== i))}><Trash2 strokeWidth={1.5} /></Button>}
+          {canEdit && <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} onClick={async () => (await confirmDialog({ title: `Remove the link “${l.label}”?`, body: "It comes off this task. The file or page itself isn't touched.", confirm: "Remove link" })) && save(links.filter((_, k) => k !== i))}><Trash2 strokeWidth={1.5} /></Button>}
         </span>
       ))}
       {!links.length && !canEdit && <span className="t-meta text-ink-3">No links yet.</span>}

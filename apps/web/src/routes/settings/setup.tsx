@@ -298,6 +298,7 @@ export function GoogleAccounts({ status, onChanged }: { status?: IntegrationStat
                   size="sm"
                   variant="ghost"
                   onClick={async () => {
+                    if (!(await confirmDialog({ title: `Disconnect ${a.email}?`, body: "New emails and meetings from this account stop coming into the CRM. What's already here stays.", confirm: "Disconnect" }))) return;
                     try {
                       await api(`/integrations/google/${encodeURIComponent(a.email)}`, { method: "DELETE" });
                       toast(`Disconnected ${a.email}`);
