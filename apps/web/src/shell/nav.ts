@@ -1,6 +1,7 @@
 import { accessOf, roleOf, type Area, type Role } from "@pinnacle/shared";
 import { useMe } from "../data/store";
 import {
+  ArchiveRestore,
   BarChart3,
   Building2,
   CalendarDays,
@@ -54,6 +55,7 @@ export const NAV: NavSection[] = [
       { to: "/expenses", label: "Expenses", icon: Receipt, area: "finance", edit: true },
       { to: "/profit", label: "Profit & loss", icon: TrendingUp, area: "finance", edit: true },
       { to: "/reports", label: "Reports", icon: BarChart3, area: "sales" },
+      { to: "/lost", label: "Lost archive", icon: ArchiveRestore, admin: true },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },

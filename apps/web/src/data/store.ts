@@ -526,6 +526,8 @@ type CrmHook = {
   (): CrmState;
   <T>(selector: (s: CrmState) => T): T;
 } & Pick<typeof raw, "getState" | "setState" | "subscribe" | "getInitialState">;
+/** The unfiltered store: lost clients and their people included. Only the admins' Lost archive reads it. */
+export const useAllCrm = raw;
 export const useCrm: CrmHook = Object.assign(
   <T,>(selector?: (s: CrmState) => T) => raw((st) => (selector ? selector(scoped(st)) : scoped(st)) as T),
   { getState: raw.getState, setState: raw.setState, subscribe: raw.subscribe, getInitialState: raw.getInitialState },
