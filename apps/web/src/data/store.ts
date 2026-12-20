@@ -90,6 +90,8 @@ interface CrmState {
   toggleTask: (id: string) => void;
   addTask: (t: Omit<Task, "id" | "done">) => void;
   updateTask: (id: string, patch: Partial<Task>) => void;
+  /** Admins only (the server checks). */
+  removeTask: (id: string) => void;
   commentOnTask: (id: string, body: string) => void;
   /* projects */
   updateProject: (id: string, patch: Partial<Project>) => void;
@@ -417,6 +419,11 @@ const raw = create<CrmState>((set, get) => ({
     // `doneAt: undefined` means "clear it", which JSON can only say as null.
     const body = "doneAt" in changes ? { ...changes, doneAt: changes.doneAt ?? null } : changes;
     save(patch(`/tasks/${id}`, body), () => set({ tasks: prev }));
+  },
+  removeTask: (id) => {
+    const prev = get().tasks;
+    set({ tasks: prev.filter((t) => t.id !== id) });
+    save(del(`/tasks/${id}`), () => set({ tasks: prev }));
   },
 
   addNote: (dealId, body) => {

@@ -1,4 +1,4 @@
-import { formatFull, istDay, parseRupees } from "@pinnacle/shared";
+import { formatFull, istDay, parseRupees, PEOPLE_COST_CATEGORIES } from "@pinnacle/shared";
 import { ID_TYPES } from "@pinnacle/shared/schemas";
 import { Avatar, Button, confirmDialog, Input, Pill, Segmented, Select, Sheet, Table, TBody, TD, TH, THead, toast, TR } from "@pinnacle/ui";
 import { FileText, Plus, Trash2, UserRound } from "lucide-react";
@@ -24,15 +24,22 @@ const lastMonths = (n: number) => {
 /** What each freelancer is owed and has been paid, project by project. */
 function useLedger(f: Freelancer) {
   const s = useCrm();
-  const payments = s.expenses.filter((e) => e.freelancerId === f.id).sort((a, b) => b.date.localeCompare(a.date));
-  const projects = s.projects.flatMap((p) =>
+  // An expense with just their name typed in "Paid to" (not picked from the list) still counts as paying them.
+  const byName = (e: (typeof s.expenses)[number]) => !e.freelancerId && PEOPLE_COST_CATEGORIES.includes(e.category) && e.vendor?.trim().toLowerCase() === f.name.trim().toLowerCase();
+  const payments = s.expenses.filter((e) => e.freelancerId === f.id || byName(e)).sort((a, b) => b.date.localeCompare(a.date));
+  const crewed = s.projects.flatMap((p) =>
     p.crew
       .filter((c) => c.freelancerId === f.id)
       .map((c) => {
         const paid = payments.filter((e) => e.projectId === p.id).reduce((n, e) => n + e.amountPaise, 0);
-        return { p, role: c.role, fee: c.feePaise ?? 0, paid, pending: Math.max(0, (c.feePaise ?? 0) - paid) };
+        return { p, role: c.role as string | undefined, fee: c.feePaise ?? 0, paid, pending: Math.max(0, (c.feePaise ?? 0) - paid) };
       }),
   );
+  // Projects they were paid for count too, even if nobody added them to that project's team.
+  const paidOnly = s.projects
+    .filter((p) => !crewed.some((x) => x.p.id === p.id) && payments.some((e) => e.projectId === p.id))
+    .map((p) => ({ p, role: undefined, fee: 0, paid: payments.filter((e) => e.projectId === p.id).reduce((n, e) => n + e.amountPaise, 0), pending: 0 }));
+  const projects = [...crewed, ...paidOnly];
   const paid = payments.reduce((n, e) => n + e.amountPaise, 0);
   return { projects, payments, paid, pending: projects.reduce((n, x) => n + x.pending, 0) };
 }
@@ -147,6 +154,9 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
   const s = useCrm();
   const l = useLedger(f);
   const [projectId, setProjectId] = useState("");
+  const client = (id?: string) => s.companies.find((c) => c.id === id)?.name;
+  // Their projects first, then every other project, so a payment can be recorded before they're on the team.
+  const others = s.projects.filter((p) => !l.projects.some((x) => x.p.id === p.id)).sort((a, b) => (client(a.companyId) ?? a.name).localeCompare(client(b.companyId) ?? b.name));
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(istDay(new Date()));
   return (
@@ -166,8 +176,8 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
           <ul className="m-0 list-none border-t border-line p-0">
             {l.projects.map((x) => (
               <li key={`${x.p.id}-${x.role}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
-                <Link to={`/projects/${x.p.id}`} className="t-dense min-w-0 flex-1 font-medium hover:underline">{s.companies.find((c) => c.id === x.p.companyId)?.name ?? x.p.name}<span className="font-normal text-ink-3"> · {x.role}</span></Link>
-                <span className="font-mono fs-12 text-ink-2">fee {x.fee ? formatFull(x.fee) : "not set"}</span>
+                <Link to={`/projects/${x.p.id}`} className="t-dense min-w-0 flex-1 font-medium hover:underline">{s.companies.find((c) => c.id === x.p.companyId)?.name ?? x.p.name}{x.role && <span className="font-normal text-ink-3"> · {x.role}</span>}</Link>
+                <span className="font-mono fs-12 text-ink-2">{x.role === undefined ? (canPay ? `paid ${formatFull(x.paid)} · not on the team` : "not on the team") : `fee ${x.fee ? formatFull(x.fee) : "not set"}`}</span>
                 {canPay && (x.pending ? <Pill tone="warn">{formatFull(x.pending)} pending</Pill> : x.fee ? <Pill tone="ok">Paid</Pill> : null)}
               </li>
             ))}
@@ -191,8 +201,15 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
             }}
           >
             <Select aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)} className="min-w-[180px] flex-1">
-              <option value="">Paid for which project…</option>
-              {l.projects.map((x) => <option key={x.p.id} value={x.p.id}>{s.companies.find((c) => c.id === x.p.companyId)?.name ?? x.p.name}{x.pending ? ` · ${formatFull(x.pending)} pending` : ""}</option>)}
+              <option value="">Paid for which client's project…</option>
+              {l.projects.length > 0 && (
+                <optgroup label={`${f.name}'s projects`}>
+                  {l.projects.map((x) => <option key={x.p.id} value={x.p.id}>{client(x.p.companyId) ?? x.p.name} · {x.p.name}{x.pending ? ` · ${formatFull(x.pending)} pending` : ""}</option>)}
+                </optgroup>
+              )}
+              <optgroup label="Other projects">
+                {others.map((p) => <option key={p.id} value={p.id}>{client(p.companyId) ?? p.name} · {p.name}</option>)}
+              </optgroup>
             </Select>
             <AmountInput aria-label="Amount paid" placeholder="Amount" value={amount} onValue={setAmount} className="w-[150px]" />
             <Input type="date" aria-label="Paid on" value={date} onChange={(e) => setDate(e.target.value)} className="w-[150px]" />
@@ -203,7 +220,10 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
               {l.payments.map((e) => (
                 <li key={e.id} className="flex items-center gap-3 border-b border-line py-2">
                   <span className="w-[90px] font-mono fs-12 text-ink-3">{e.date}</span>
-                  <span className="t-dense min-w-0 flex-1 truncate">{e.description}</span>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="t-dense block truncate font-medium">{client(e.companyId ?? s.projects.find((p) => p.id === e.projectId)?.companyId) ?? "No client"}</span>
+                    <span className="block truncate fs-11.5 text-ink-3">{e.description}</span>
+                  </span>
                   <span className="font-mono fs-12.5">{formatFull(e.amountPaise)}</span>
                 </li>
               ))}

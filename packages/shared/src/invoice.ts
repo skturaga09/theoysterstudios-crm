@@ -1,4 +1,4 @@
-import type { Paise } from "./money";
+import { formatFull, type Paise } from "./money";
 
 export type InvoiceMath = {
   /** "cash": a bill without GST, in its own number series. Missing = a GST tax invoice. */
@@ -31,3 +31,16 @@ export function invoiceTotals(inv: InvoiceMath) {
     due: Math.max(0, total - paid - tds - credited),
   };
 }
+
+/**
+ * For payment reminders: the invoice and what has settled it so far ("invoice TOS/26-27/013: ₹62,540 total ·
+ * ₹50,000 received · ₹1,251 TDS"), or just its number when nothing has.
+ */
+export function invoiceSoFar(inv: InvoiceMath & { number: string }) {
+  const t = invoiceTotals(inv);
+  const parts = [t.paid > 0 && `${formatFull(t.paid)} received`, t.tds > 0 && `${formatFull(t.tds)} TDS`, t.credited > 0 && `${formatFull(t.credited)} credited`].filter(Boolean);
+  return parts.length ? `invoice ${inv.number}: ${formatFull(t.total)} total · ${parts.join(" · ")}` : `invoice ${inv.number}`;
+}
+
+/** Added to every payment reminder. */
+export const TDS_CERTIFICATE_ASK = "If you deduct TDS, please share the TDS certificate (Form 16A) with us.";

@@ -1438,6 +1438,11 @@ describe("api", () => {
     await call("PATCH", `/tasks/${ct.id}`, { status: "done" });
     expect((await call("GET", "/activities")).json().some((a: { companyId?: string; type: string; text: string }) => a.companyId === co.id && a.type === "task" && a.text === "completed “Send the album proofs”")).toBe(true);
     expect((await call("POST", "/tasks", { title: "", dueAt: "2026-10-20T10:00:00+05:30", assigneeId: "sr" })).statusCode).toBe(400);
+    // Only admins delete tasks; a project manager who can change them can't.
+    await call("POST", "/members", { email: "pm-tasks@gmail.com", role: "pm" });
+    expect((await call("DELETE", `/tasks/${ct.id}`, undefined, "ok:pm-tasks@gmail.com")).statusCode).toBe(403);
+    expect((await call("DELETE", `/tasks/${ct.id}`)).statusCode).toBe(204);
+    expect((await call("GET", "/tasks")).json().some((x: { id: string }) => x.id === ct.id)).toBe(false);
   });
 
   it("logs activity as the signed-in person; only the author can remove it", async () => {

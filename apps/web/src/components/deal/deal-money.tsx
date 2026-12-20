@@ -1,4 +1,4 @@
-import { fmtDate, formatFull, invoiceTotals } from "@pinnacle/shared";
+import { fmtDate, formatFull, invoiceSoFar, invoiceTotals, TDS_CERTIFICATE_ASK } from "@pinnacle/shared";
 import { Button, confirmDialog, Input, MoneyText, Pill, toast } from "@pinnacle/ui";
 import { FileSignature, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
@@ -83,7 +83,7 @@ export function DealPayments({ deal }: { deal: Deal }) {
             const st = stageState(m, s.invoices);
             const inv = m.invoiceId ? s.invoices.find((i) => i.id === m.invoiceId && !i.cancelled) : undefined;
             const owed = inv ? invoiceTotals(inv).due : Math.round(m.amountPaise * 1.18);
-            const text = `Hello ${contact?.name?.split(" ")[0] ?? ""}, a gentle reminder from ${studio.studioName}: ${m.label.toLowerCase()} of ${formatFull(owed)}${inv ? ` (invoice ${inv.number})` : ""} is due${m.dueDate ? ` by ${fmtDate(m.dueDate)}` : ""}. Thank you!`;
+            const text = `Hello ${contact?.name?.split(" ")[0] ?? ""}, a gentle reminder from ${studio.studioName}: ${m.label.toLowerCase()} of ${formatFull(owed)}${inv ? ` (${invoiceSoFar(inv)})` : ""} is due${m.dueDate ? ` by ${fmtDate(m.dueDate)}` : ""}. ${TDS_CERTIFICATE_ASK} Thank you!`;
             return (
               <li key={m.id} className="flex flex-col gap-1.5 border-b border-line py-2 last:border-0">
                 <div className="flex items-center gap-2">

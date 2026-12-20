@@ -50,7 +50,7 @@ import {
   TemplatesSchema,
   type Workspace,
 } from "@pinnacle/shared/schemas";
-import { addDays, leastBusy, planProject, routeLead, type RoutingRule, DEFAULT_FINANCE, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_SAC, gstState, invoiceTotals as totalsOf, istDay, type FinanceSettings, accessOf, ROLE_LABEL, roleOf, type Area, DEFAULT_PIPELINES, DEFAULT_TEMPLATES, projectFromDeal, type Templates, formatFull, invoiceTotals, type Business, type InvoiceMath, type Pipelines, type NotificationPreferences } from "@pinnacle/shared";
+import { addDays, leastBusy, planProject, routeLead, type RoutingRule, DEFAULT_FINANCE, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_SAC, gstState, invoiceTotals as totalsOf, istDay, type FinanceSettings, accessOf, ROLE_LABEL, roleOf, type Area, DEFAULT_PIPELINES, DEFAULT_TEMPLATES, projectFromDeal, type Templates, formatFull, invoiceSoFar, invoiceTotals, type Business, type InvoiceMath, type Pipelines, type NotificationPreferences } from "@pinnacle/shared";
 import { nameFromEmail, SUPPORT_MEMBER, type Member, type Verify } from "./auth";
 import type { Doc } from "./db";
 import { notify, type Notification, type NotificationPreferencesDoc } from "./notifications";
@@ -708,6 +708,7 @@ export function buildApp({
       after,
       beforeDelete,
       afterDelete,
+      deleteBy,
       view,
     }: {
       area: Area;
@@ -722,6 +723,8 @@ export function buildApp({
       beforeDelete?: (existing: Doc) => Promise<string | undefined>;
       /** Runs after a record is deleted (e.g. its photo goes too). */
       afterDelete?: (deleted: Doc) => Promise<void>;
+      /** Who may delete, if narrower than who may change (e.g. only admins delete tasks); says why not. */
+      deleteBy?: (req: FastifyRequest) => string | undefined;
       /** What this reader may see of a record (e.g. an ID number masked). */
       view?: (doc: Doc, req: FastifyRequest) => Doc;
     },
@@ -779,7 +782,7 @@ export function buildApp({
     app.delete<{ Params: { id: string } }>(`/${name}/:id`, async (req, reply) => {
       const existing = await col.findOne({ _id: req.params.id });
       if (!existing) return reply.code(404).send({ error: "Not found" });
-      const no = writeError(req, {}, existing);
+      const no = writeError(req, {}, existing) ?? deleteBy?.(req);
       if (no) return reply.code(403).send({ error: no });
       const blocked = await beforeDelete?.(existing);
       if (blocked) return reply.code(409).send({ error: blocked });
@@ -1077,6 +1080,7 @@ export function buildApp({
 
   const tasks = records("tasks", CreateTaskSchema, UpdateTaskSchema, () => ({ done: false, comments: [] }), {
     area: "projects",
+    deleteBy: (req) => (roleOf(req.member.role) === "admin" ? undefined : "Only admins can delete tasks"),
     scope: async (req) => {
       const me = req.member._id;
       const mine = await crewProjects(req);
@@ -1486,7 +1490,9 @@ export function buildApp({
     const studio = (await getWorkspace()).studioName;
     const due = item.dueDate ? new Date(`${item.dueDate}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "soon";
     try {
-      await sendReminder(f, from, String(person.phone), [String(person.name).split(" ")[0] || "there", studio, `${item.label} for ${deal.title}`, formatFull(owed), due]);
+      // What's been received, TDS and credits so far ride along in {{3}}; the template itself asks for the TDS certificate.
+      const soFar = inv ? ` (${invoiceSoFar(inv as unknown as Parameters<typeof invoiceSoFar>[0])})` : "";
+      await sendReminder(f, from, String(person.phone), [String(person.name).split(" ")[0] || "there", studio, `${item.label} for ${deal.title}${soFar}`, formatFull(owed), due]);
     } catch (e) {
       return reply.code(502).send({ error: (e as Error).message });
     }

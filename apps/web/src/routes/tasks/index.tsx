@@ -1,6 +1,6 @@
 import { BUSINESS_SHORT, fmtDay, istDay, ROLE_LABEL, roleOf, PRIORITIES, PRIORITY_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, type Priority, type TaskStatus } from "@pinnacle/shared";
-import { Avatar, Button, Checkbox, cn, Input, Pill, Segmented, Select, StrikeText, toast, Tooltip } from "@pinnacle/ui";
-import { Bell, BellOff, CheckSquare, Columns3, Link2, List, Plus } from "lucide-react";
+import { Avatar, Button, Checkbox, cn, confirmDialog, Input, Pill, Segmented, Select, StrikeText, toast, Tooltip } from "@pinnacle/ui";
+import { Bell, BellOff, CheckSquare, Columns3, Link2, List, Plus, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { ClientPhoto } from "../../components/client-photo";
@@ -9,7 +9,7 @@ import { DoneBy } from "../../components/done-by";
 import { TaskLinks } from "../../components/task-links";
 import { taskGroup, type TaskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { useCanAssign, useCrm } from "../../data/store";
+import { useCanAssign, useCrm, useMe } from "../../data/store";
 import type { Task } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 import { useCreateAction, usePref } from "../../lib/hooks";
@@ -331,12 +331,27 @@ function TaskRow({ t }: { t: Task }) {
         <Link2 size={14} strokeWidth={1.5} />{n > 0 && n}
       </button>
       <RemindToggle t={t} />
+      <DeleteTask t={t} />
       {linksOpen && (
         <div className="mt-1 mb-1 basis-full rounded-card bg-sunken p-2.5 pl-9">
           <TaskLinks t={t} canEdit={canAssign || t.assigneeId === ME_ID} compact />
         </div>
       )}
     </motion.li>
+  );
+}
+
+/** Admins can delete a task, after a warning. Everyone else marks it done. */
+function DeleteTask({ t }: { t: Task }) {
+  const me = useMe();
+  if (roleOf(me.role) !== "admin") return null;
+  return (
+    <Button size="icon-sm" variant="ghost" aria-label={`Delete ${t.title}`} title="Delete task" onClick={async () => {
+      const sure = await confirmDialog({ title: `Delete “${t.title}”?`, body: "The task, its comments and work links are removed for everyone. This can't be undone. To keep a record, mark it done instead.", confirm: "Delete task" });
+      if (!sure) return;
+      useCrm.getState().removeTask(t.id);
+      toast("Task deleted");
+    }}><Trash2 strokeWidth={1.5} /></Button>
   );
 }
 
@@ -370,6 +385,7 @@ function TaskCard({ t }: { t: Task }) {
         ) : (
           assignee && <Avatar name={assignee.name} me={assignee.id === ME_ID} size="sm" className="ml-auto" />
         )}
+        <DeleteTask t={t} />
       </div>
     </motion.li>
   );
