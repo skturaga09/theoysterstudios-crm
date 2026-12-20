@@ -39,8 +39,9 @@ export type InstagramIntegration = {
 export const newVerifyToken = () => randomBytes(18).toString("base64url");
 
 export function authorizeUrl(appId: string, redirectUri: string, state: string) {
-  // force_reauth: ask which account to sign in with, instead of reusing whichever one the browser is on.
-  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: "code", scope: IG_SCOPES, state, force_reauth: "true" });
+  // No force_reauth: with it Instagram kept asking to log in again and never returned to the CRM. The callback
+  // refuses the wrong account instead.
+  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: "code", scope: IG_SCOPES, state });
   return `https://www.instagram.com/oauth/authorize?${q}`;
 }
 

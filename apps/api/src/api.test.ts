@@ -321,7 +321,7 @@ describe("auth", () => {
     const back = await app.inject({ url: `/api/integrations/instagram/callback?code=abc&state=${state}` });
     expect(back.statusCode).toBe(302);
     expect(back.headers.location).toBe("https://crm.example.com/settings/integrations?setup=meta&instagram=connected&detail=%40theoysterstudios");
-    expect(u.searchParams.get("force_reauth")).toBe("true");
+    expect(u.searchParams.has("force_reauth")).toBe(false); // it made Instagram loop on its login page
     expect(igCalls).toContain("POST https://graph.instagram.com/me/subscribed_apps");
     expect((await app.inject({ url: `/api/integrations/instagram/callback?code=abc&state=${state}` })).statusCode).toBe(400); // state is one-time
     const status = (await call("GET", "/integrations")).json();
