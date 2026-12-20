@@ -602,6 +602,18 @@ export function LeadAdsSetup({ state, pages, onChanged }: { state: SetupState; p
       {/* One Page per business: its ad leads become that business's leads. */}
       <div className="mt-4 rounded-panel border border-line">
         {BUSINESSES.map((b) => <LeadAdsPage key={b} business={b} page={pages.find((p) => p.business === b)} ready={ready} onChanged={onChanged} />)}
+        <div className="p-4">
+          <p className="t-dense m-0 font-medium">How to connect a Page</p>
+          <ol className="t-meta m-0 mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-ink-2">
+            <li>business.facebook.com → Settings → Accounts → <strong>Pages</strong>: the Page must be listed in the studio's business portfolio. If not, Add → Add a Page (or Request access if it belongs to another portfolio).</li>
+            <li>Settings → Integrations → <strong>Leads access</strong> → that Page → CRMs → Assign CRMs → <em>The Oyster Studios CRM</em>.</li>
+            <li>Settings → Users → System users → <em>CRM</em> → Assign assets → that Page, <strong>full control</strong>. Then Generate new token → <em>The Oyster Studios CRM</em> → expiry <strong>Never</strong> → tick leads_retrieval, pages_manage_metadata, pages_manage_ads, pages_read_engagement and pages_show_list. Copy the token (starts EA, shown once).</li>
+            <li>Settings → Accounts → Pages → that Page: copy the <strong>Page ID</strong> under its name.</li>
+            <li>Paste the Page ID and token in that business's row above and click <strong>Connect</strong>. It says "Connected …".</li>
+            <li>Test it: developers.facebook.com/tools/lead-ads-testing → choose the Page and a form → Create lead. It appears in Inbox within about 30 seconds, labelled with the business. Delete the test lead in Meta afterwards.</li>
+          </ol>
+          <p className="t-meta m-0 mt-2 text-ink-3">If it says "Meta said: … permission", the token is missing a tick or the Page isn't assigned to the system user: redo step 3. Connected but no leads? Recheck step 2.</p>
+        </div>
       </div>
       <Troubleshooting
         items={[

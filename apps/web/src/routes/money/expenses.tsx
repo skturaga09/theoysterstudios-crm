@@ -1,5 +1,5 @@
 import { PEOPLE_COST_CATEGORIES, parseRupees, BUSINESS_SHORT, formatCompact, BUSINESSES, EXPENSE_CATEGORIES, fmtDate, formatFull, istDay, type Business, type ExpenseCategory } from "@pinnacle/shared";
-import { Button, cn, Input, MoneyText, Select, Table, TBody, TD, TH, THead, TR, toast } from "@pinnacle/ui";
+import { Button, cn, confirmDialog, Input, MoneyText, Select, Table, TBody, TD, TH, THead, TR, toast } from "@pinnacle/ui";
 import { motion } from "motion/react";
 import { Big, Label, Tile, tile } from "../../components/bento";
 import { AlertTriangle, Download, ExternalLink, Receipt, Trash2 } from "lucide-react";
@@ -150,7 +150,14 @@ export function ExpensesRoute() {
                   <TD className="text-ink-2"><ServicePicker e={e} /></TD>
                   <TD align="right" numeric><MoneyText paise={e.amountPaise} /></TD>
                   <TD align="right" numeric className="text-ink-3">{e.gstPaise ? formatFull(e.gstPaise) : "—"}</TD>
-                  <TD align="right"><Button size="icon-sm" variant="ghost" aria-label={`Delete ${e.description}`} onClick={() => removeExpense(e.id)}><Trash2 strokeWidth={1.5} /></Button></TD>
+                  <TD align="right"><Button size="icon-sm" variant="ghost" aria-label={`Delete ${e.description}`} onClick={async () => {
+                    const sure = await confirmDialog({
+                      title: "Delete this expense?",
+                      body: `${e.description} · ${formatFull(e.amountPaise)} on ${fmtDate(e.date)}. It comes off Profit & loss and the reports. This can't be undone.`,
+                      confirm: "Delete expense",
+                    });
+                    if (sure) removeExpense(e.id);
+                  }}><Trash2 strokeWidth={1.5} /></Button></TD>
                 </TR>
               ))}
             </TBody>
