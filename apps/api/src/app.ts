@@ -390,9 +390,15 @@ export function buildApp({
     return handleWebhook(db, f, req.body as Parameters<typeof handleWebhook>[2]);
   });
   /** My meetings from my connected Google Calendar (yesterday onwards), for my Calendar and Home. */
-  app.get("/calendar/mine", async (req) =>
-    (await db.collection<CalendarEvent>("calendarEvents").find({ memberId: req.member._id, start: { $gte: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } }).sort({ start: 1 }).limit(1000).toArray()).map(({ _id, memberId: _m, account: _a, ...e }) => ({ id: _id, ...e })),
-  );
+  // Your own calendar; admins also see every admin's calendar, so the studio's shared account shows for all of them.
+  app.get("/calendar/mine", async (req) => {
+    const whose = req.member.role === "admin"
+      ? (await db.collection<Doc>("members").find({ role: "admin", status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((m) => m._id).concat(req.member._id)
+      : [req.member._id];
+    const events = await db.collection<CalendarEvent>("calendarEvents").find({ memberId: { $in: whose }, start: { $gte: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } }).sort({ start: 1 }).limit(1000).toArray();
+    const seen = new Set<string>(); // one meeting on two admins' calendars shows once
+    return events.filter((e) => !seen.has(e.eventId) && !!seen.add(e.eventId)).map(({ _id, memberId: _m, account: _a, ...e }) => ({ id: _id, ...e }));
+  });
 
   /* ---------- Google Meet: schedule a meeting with a client from the CRM, on your own Google Calendar ---------- */
   app.post("/meetings", async (req, reply) => {

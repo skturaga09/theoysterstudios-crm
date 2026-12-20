@@ -421,6 +421,11 @@ describe("auth", () => {
     expect(mine.map((e) => e.title)).toEqual(["Discovery call", "Review", "Team stand-up"]);
     expect(mine.find((e) => e.title === "Team stand-up")?.meetLink).toBe("https://meet.google.com/xyz-abcd-efg");
     expect((await call("GET", "/calendar/mine")).json()).toEqual([]); // only your own
+    // An admin's calendar is shared with the other admins.
+    const mate = (await call("GET", "/members")).json().find((m: { email: string }) => m.email === "teammate@gmail.com");
+    await call("PATCH", `/members/${mate.id}`, { role: "admin" });
+    expect(((await call("GET", "/calendar/mine")).json() as { title: string }[]).map((e) => e.title)).toEqual(["Discovery call", "Review", "Team stand-up"]);
+    await call("PATCH", `/members/${mate.id}`, { role: "crew" });
 
     // An expired access token is renewed with the refresh token.
     await deps.db.collection("googleAccounts").updateOne({ _id: "studio@theoysterstudios.com" } as never, { $set: { accessTokenExpiresAt: "2000-01-01T00:00:00Z" } });
