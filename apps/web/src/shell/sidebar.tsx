@@ -13,6 +13,8 @@ import { SIGNAL_COUNT, useNav, type CountKey } from "./nav";
 
 const dot = { ok: "bg-ok", warn: "bg-warn", risk: "bg-risk" } as const;
 export const fmtMin = (m: number) => (m < 1 ? "now" : m < 60 ? `${m}m` : m < 60 * 24 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`);
+/** "just now" or "5m ago" — fmtMin with "ago" reads wrong under a minute ("now ago"). */
+export const fmtAgo = (m: number) => (m < 1 ? "just now" : `${fmtMin(m)} ago`);
 
 function useCounts(): Record<CountKey, number> {
   const s = useCrm();
@@ -111,12 +113,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             )}
             {channels.map((c) => (
               <li key={c.channel} className="flex h-7 items-center gap-2.5 px-2.5 fs-12.5 text-ink-2">
-                <Tooltip content={c.note ?? `${HEALTH_LABEL[c.status]} · last event ${fmtMin(c.lastEventMin)} ago`} side="right">
+                <Tooltip content={c.note ?? `${HEALTH_LABEL[c.status]} · last event ${fmtAgo(c.lastEventMin)}`} side="right">
                   <span tabIndex={0} aria-label={`${c.label}: ${HEALTH_LABEL[c.status]}`} className={cn("size-1.5 shrink-0 rounded-full", dot[c.status])} />
                 </Tooltip>
                 <ChannelChip channel={c.channel} className="h-4 min-w-4" />
                 <span className="flex-1 truncate">{c.label}</span>
-                <span className="font-mono fs-10.5 text-ink-3 tnum" title={c.waiting ? "Connected — no messages received yet" : `Last message ${fmtMin(c.lastEventMin)} ago`}>{c.waiting ? "waiting" : fmtMin(c.lastEventMin)}</span>
+                <span className="font-mono fs-10.5 text-ink-3 tnum" title={c.waiting ? "Connected — no messages received yet" : `Last message ${fmtAgo(c.lastEventMin)}`}>{c.waiting ? "waiting" : fmtMin(c.lastEventMin)}</span>
               </li>
             ))}
           </ul>

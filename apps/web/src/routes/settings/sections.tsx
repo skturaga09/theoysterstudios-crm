@@ -12,7 +12,7 @@ import { GoogleAccounts, GoogleSetup, LeadAdsSetup, MetaSetup, RazorpaySetup, se
 import { defaultOwnerId, useCrm, useMe, useWorkspace } from "../../data/store";
 import type { Company, Contact } from "../../data/types";
 import { api, ApiError } from "../../lib/api";
-import { fmtMin } from "../../shell/sidebar";
+import { fmtAgo } from "../../shell/sidebar";
 import { SettingsHeader } from "./layout";
 import razorpayIcon from "../../assets/integrations/razorpay-paymentspng.webp";
 
@@ -339,7 +339,7 @@ export function IntegrationsRoute() {
                   <p className="t-meta m-0 mt-1 max-w-[60ch] text-ink-2">{ABOUT[c.channel]}</p>
                   {c.connected && (
                     <p className="m-0 mt-2 font-mono fs-11.5 text-ink-3">
-                      {c.account} · {"waiting" in c && c.waiting ? `connected ${fmtMin(c.lastEventMin)} ago · no messages received yet` : `last event ${fmtMin(c.lastEventMin)} ago`}
+                      {c.account} · {"waiting" in c && c.waiting ? `connected ${fmtAgo(c.lastEventMin)} · no messages received yet` : `last event ${fmtAgo(c.lastEventMin)}`}
                     </p>
                   )}
                   {c.connected && c.note && <p className="t-meta m-0 mt-2 rounded-control bg-warn-wash px-3 py-2 text-warn">{c.note}</p>}
