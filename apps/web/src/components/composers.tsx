@@ -216,6 +216,72 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
  * "Client" for a new task or a logged call: type part of the client's name, the service or the contact person and pick from the
  * matches (↑ ↓ Enter work), instead of scrolling one long dropdown. Holds the chosen lead's id; × clears it.
  */
+/** Clients whose name or a contact person's name contains every word typed, A–Z, at most 8. */
+function companyMatches(s: { companies: Company[]; contacts: Contact[] }, words: string[]) {
+  if (!words.length) return [];
+  const people = (cid: string) => s.contacts.filter((c) => c.companyId === cid).map((c) => c.name);
+  return s.companies
+    .map((c) => ({ c, who: people(c.id) }))
+    .filter(({ c, who }) => words.every((w) => c.name.toLowerCase().includes(w) || who.some((p) => p.toLowerCase().includes(w))))
+    .sort((a, b) => a.c.name.localeCompare(b.c.name))
+    .slice(0, 8);
+}
+
+/** Pick an existing client by searching (name or contact person); shows the choice with × to change it. */
+function BillToSearch({ value, onChange, hint, locked, autoFocus }: { value: string; onChange: (companyId: string) => void; hint: string; locked?: boolean; autoFocus?: boolean }) {
+  const s = useCrm();
+  const [q, setQ] = useState("");
+  const [at, setAt] = useState(0);
+  const picked = s.companies.find((c) => c.id === value);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = companyMatches(s, words);
+  const choose = (id: string) => { onChange(id); setQ(""); setAt(0); };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="bill-to" className="fs-12.5 font-medium">Bill to</label>
+      {picked ? (
+        <div className="flex items-center gap-2 rounded-control bg-sunken px-3 py-2 t-dense">
+          <span className="min-w-0 flex-1 truncate font-medium">{picked.name}{picked.city && <span className="font-normal text-ink-3"> · {picked.city}</span>}</span>
+          {!locked && <button type="button" onClick={() => onChange("")} aria-label="Change the client" className="text-ink-3 hover:text-ink"><X size={14} strokeWidth={1.5} /></button>}
+        </div>
+      ) : (
+        <>
+          <Input
+            id="bill-to"
+            value={q}
+            autoFocus={autoFocus}
+            autoComplete="off"
+            onChange={(e) => { setQ(e.target.value); setAt(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(matches.length - 1, i + 1)); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
+              else if (e.key === "Enter" && matches[at]) { e.preventDefault(); choose(matches[at].c.id); }
+            }}
+            placeholder="Search client or contact person"
+            role="combobox"
+            aria-expanded={matches.length > 0}
+            aria-controls="bill-to-results"
+            aria-autocomplete="list"
+          />
+          {words.length > 0 && (
+            <ul id="bill-to-results" role="listbox" aria-label="Matching clients" className="m-0 flex list-none flex-col gap-px rounded-control border border-line bg-surface p-1">
+              {matches.length ? matches.map(({ c, who }, i) => (
+                <li key={c.id} role="option" aria-selected={i === at}>
+                  <button type="button" onClick={() => choose(c.id)} onMouseEnter={() => setAt(i)} className={cn("flex w-full flex-col rounded-[6px] px-2.5 py-1.5 text-left", i === at && "bg-sunken")}>
+                    <span className="t-dense font-medium">{c.name}</span>
+                    <span className="fs-11.5 text-ink-3">{[c.city, who[0], c.business && BUSINESS_LABEL[c.business], c.gstin && `GSTIN ${c.gstin}`].filter(Boolean).join(" · ") || "Client"}</span>
+                  </button>
+                </li>
+              )) : <li className="px-2.5 py-1.5 fs-12 text-ink-3">No client matches “{q.trim()}”.</li>}
+            </ul>
+          )}
+        </>
+      )}
+      <span className="fs-11.5 text-ink-3">{hint}</span>
+    </div>
+  );
+}
+
 /**
  * A client's name: matching clients (by name or contact person) are offered as you type — pick one to attach to
  * them — or keep typing a new name to create one. Says which will happen.
@@ -227,14 +293,7 @@ function CompanyPicker({ id, label, value, onChange, placeholder, autoFocus, opt
   const typed = value.trim();
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   const exact = s.companies.find((c) => c.name.toLowerCase() === typed.toLowerCase());
-  const people = (cid: string) => s.contacts.filter((c) => c.companyId === cid).map((c) => c.name);
-  const matches = words.length && !exact
-    ? s.companies
-        .map((c) => ({ c, who: people(c.id) }))
-        .filter(({ c, who }) => words.every((w) => c.name.toLowerCase().includes(w) || who.some((p) => p.toLowerCase().includes(w))))
-        .sort((a, b) => a.c.name.localeCompare(b.c.name))
-        .slice(0, 8)
-    : [];
+  const matches = exact ? [] : companyMatches(s, words);
   const shown = open && matches.length > 0;
   const choose = (name: string) => { onChange(name); setOpen(false); setAt(0); };
   return (
@@ -481,19 +540,17 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
           <Link to="/settings/workspace" onClick={onDone} className="font-medium underline">Add them in Settings → Workspace</Link>
         </p>
       )}
-      <Field
-        label="Bill to"
+      <BillToSearch
+        value={companyId}
+        locked={!!editing}
+        autoFocus={!fromDeal && !editing}
+        onChange={(id) => { setCompanyId(id); setDeal(""); setSupplyChoice(undefined); }}
         hint={
           co
             ? [co.gstin ? `GSTIN ${co.gstin}` : "No GSTIN on file — billed as unregistered.", !co.address && "No billing address yet — add it on the company."].filter(Boolean).join(" ")
-            : "Add the company first (Companies → New company) if it isn't listed."
+            : "Not found? Add the client first (Photography or Marketing clients → Add client)."
         }
-      >
-        <Select value={companyId} disabled={!!editing} onChange={(e) => { setCompanyId(e.target.value); setDeal(""); setSupplyChoice(undefined); }} autoFocus={!fromDeal && !editing}>
-          <option value="">Choose a company…</option>
-          {[...s.companies].sort((a, b) => a.name.localeCompare(b.name)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </Select>
-      </Field>
+      />
       <Field label="Deal" hint="Optional. Links the invoice to the deal's page.">
         <Select value={deal} onChange={(e) => setDeal(e.target.value)} disabled={!co}>
           <option value="">None</option>
