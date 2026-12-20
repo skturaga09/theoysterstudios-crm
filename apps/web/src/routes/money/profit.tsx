@@ -10,6 +10,7 @@ import { Link } from "react-router";
 import { Navigate } from "react-router";
 import { PageHeader } from "../../components/page-header";
 import { expenseClient } from "../../data/finance";
+import { isMarketingClient } from "../../data/derive";
 import { useAccess, useCrm } from "../../data/store";
 import { downloadCsv } from "../../lib/download";
 
@@ -17,6 +18,78 @@ const monthLabel = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateStri
 const margin = (profit: number, revenue: number) => (revenue > 0 ? `${Math.round((profit / revenue) * 100)}%` : "—");
 /** Indian financial year start (1 April) for a day, as "2026-04". */
 const fyStart = (day: string) => (Number(day.slice(5, 7)) >= 4 ? `${day.slice(0, 4)}-04` : `${Number(day.slice(0, 4)) - 1}-04`);
+
+/**
+ * Every Marketing client's profit over the last six months, side by side: invoiced before GST (less credit notes)
+ * minus their expenses, counted as the rest of this page counts it. Hover a figure for its split.
+ */
+function MarketingMonths() {
+  const s = useCrm();
+  const now = istDay(new Date()).slice(0, 7);
+  const months = Array.from({ length: 6 }, (_, i) => istDay(new Date(Date.parse(`${now}-15T12:00:00Z`) - (5 - i) * 30.5 * 86_400_000)).slice(0, 7));
+  const rows = s.companies
+    .filter(isMarketingClient)
+    .map((c) => {
+      const invoices = s.invoices.filter((i) => i.companyId === c.id);
+      const ids = new Set(invoices.map((i) => i.id));
+      const pnl = profitAndLoss({ invoices, creditNotes: s.creditNotes.filter((n) => ids.has(n.invoiceId)), expenses: s.expenses.filter((e) => expenseClient(e, s.projects).companyId === c.id) });
+      const cells = months.map((m) => {
+        const r = pnl.filter((x) => x.month === m);
+        const revenue = r.reduce((a, x) => a + x.revenuePaise, 0), expenses = r.reduce((a, x) => a + x.expensesPaise, 0);
+        return { revenue, expenses, profit: revenue - expenses };
+      });
+      return { c, cells, revenue: cells.reduce((a, x) => a + x.revenue, 0), expenses: cells.reduce((a, x) => a + x.expenses, 0) };
+    })
+    .filter((r) => r.revenue || r.expenses)
+    .sort((a, b) => b.revenue - b.expenses - (a.revenue - a.expenses));
+  const column = (i: number) => rows.reduce((a, r) => ({ revenue: a.revenue + r.cells[i]!.revenue, expenses: a.expenses + r.cells[i]!.expenses }), { revenue: 0, expenses: 0 });
+  const cell = (x: { revenue: number; expenses: number }, key: string, strong?: boolean) => {
+    const profit = x.revenue - x.expenses;
+    return (
+      <TD key={key} align="right" numeric className={cn(profit < 0 ? "text-risk" : !x.revenue && !x.expenses && "text-ink-3", strong && "font-medium")}>
+        <span title={`Invoiced ${formatFull(x.revenue)} · expenses ${formatFull(x.expenses)} · margin ${margin(profit, x.revenue)}`}>{x.revenue || x.expenses ? formatFull(profit) : "—"}</span>
+      </TD>
+    );
+  };
+  const total = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, expenses: a.expenses + r.expenses }), { revenue: 0, expenses: 0 });
+  return (
+    <section className={tile}>
+      <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Marketing clients · profit month by month</h2>
+      <div className="overflow-x-auto">
+        <Table>
+          <THead>
+            <TR interactive={false}>
+              <TH>Client</TH>
+              {months.map((m) => <TH key={m} align="right">{monthLabel(m)}{m === now && " · so far"}</TH>)}
+              <TH align="right">6 months</TH>
+              <TH align="right">Margin</TH>
+            </TR>
+          </THead>
+          <TBody>
+            {rows.map((r) => (
+              <TR key={r.c.id} interactive={false}>
+                <TD><Link to={`/marketing/${r.c.id}`} className="flex items-center gap-2 hover:underline"><ClientPhoto company={r.c} size="sm" />{r.c.name}</Link></TD>
+                {r.cells.map((x, i) => cell(x, months[i]!))}
+                {cell(r, "total", true)}
+                <TD align="right" numeric className="text-ink-3">{margin(r.revenue - r.expenses, r.revenue)}</TD>
+              </TR>
+            ))}
+            {rows.length > 0 && (
+              <TR interactive={false}>
+                <TD className="font-medium">All Marketing clients</TD>
+                {months.map((m, i) => cell(column(i), m, true))}
+                {cell(total, "total", true)}
+                <TD align="right" numeric className="text-ink-3">{margin(total.revenue - total.expenses, total.revenue)}</TD>
+              </TR>
+            )}
+            {!rows.length && <TR interactive={false}><TD colSpan={9} className="text-ink-3">Marketing clients' invoices and expenses from the last six months appear here.</TD></TR>}
+          </TBody>
+        </Table>
+      </div>
+      <p className="t-meta m-0 mt-2 text-ink-3">Profit = invoiced before GST (less credit notes) minus the client's expenses, by month. Hover a figure for the split; open a client for every month.</p>
+    </section>
+  );
+}
 
 /**
  * The GST sales register for the CA: every sent invoice and credit note in a month (or a financial year), one row
@@ -278,7 +351,7 @@ export function ProfitRoute() {
           <TBody>
             {clientsRows.map(({ c, revenue: rev, received, due, cost, profit: pr }) => (
               <TR key={c.id} interactive={false}>
-                <TD><Link to={`/clients/${c.id}`} className="flex items-center gap-2 hover:underline"><ClientPhoto company={c} size="sm" />{c.name}</Link></TD>
+                <TD><Link to={isMarketingClient(c) ? `/marketing/${c.id}` : `/clients/${c.id}`} className="flex items-center gap-2 hover:underline"><ClientPhoto company={c} size="sm" />{c.name}</Link></TD>
                 <TD align="right" numeric>{formatFull(rev)}</TD>
                 <TD align="right" numeric className="hidden text-ok sm:table-cell">{formatFull(received)}</TD>
                 <TD align="right" numeric className={due ? "text-warn" : "text-ink-3"}>{formatFull(due)}</TD>
@@ -291,6 +364,8 @@ export function ProfitRoute() {
         </Table>
         <p className="t-meta m-0 mt-2 text-ink-3">Invoiced and profit before GST; received and outstanding include GST.</p>
       </section>
+
+      {s.businessView !== "photography" && <MarketingMonths />}
 
       <section className={tile}>
         <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Every month</h2>
