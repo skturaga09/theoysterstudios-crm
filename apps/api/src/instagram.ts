@@ -142,7 +142,7 @@ export async function handleWebhook(db: Db, f: Fetch, payload: WebhookPayload) {
       if (!person) continue;
       const at = new Date(ev.timestamp ?? Date.now()).toISOString();
       const message = { id: m.mid, direction: outgoing ? "out" : "in", body: m.text ?? (m.attachments?.length ? "[Photo, video or attachment — open in Instagram]" : ""), at };
-      const fresh = await storeMessage(db, `instagram:${m.mid}`, { channel: "instagram", externalId: person }, message, { lastMessageAt: at, ...(!outgoing && { unread: true }) }, async () => {
+      const fresh = await storeMessage(db, `instagram:${m.mid}`, { channel: "instagram", externalId: person }, message, { lastMessageAt: at, ...(!outgoing && { unread: true, lastInboundAt: at }) }, async () => {
         const profile = await fetchProfile(f, ig.accessToken, person);
         // Their Instagram picture, kept as our own copy (Instagram's link expires) — it becomes the client card photo.
         const photo = profile.profilePic?.startsWith("https://") ? await copyRemotePhoto(db, f, profile.profilePic) : undefined;
@@ -155,6 +155,7 @@ export async function handleWebhook(db: Db, f: Fetch, payload: WebhookPayload) {
           city: "",
           unread: !outgoing,
           lastMessageAt: at,
+          ...(!outgoing && { lastInboundAt: at }), // Instagram allows replies for 24 hours after this
           createdAt: at,
           business: ig.business ?? "photography",
           igAccount: { id: ig.igUserId, username: ig.username },

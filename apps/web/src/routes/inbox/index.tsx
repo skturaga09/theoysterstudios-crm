@@ -402,7 +402,9 @@ function Composer({ c }: { c: Conversation }) {
   const [busy, setBusy] = useState(false);
   const now = Date.now();
   const wa = c.channel === "whatsapp";
-  const windowOpen = !wa || (!!c.windowExpiresAt && +new Date(c.windowExpiresAt) > now);
+  // Instagram chats from before the window was tracked have no expiry; they stay open.
+  const windowed = wa || (c.channel === "instagram" && !!c.windowExpiresAt);
+  const windowOpen = !windowed || (!!c.windowExpiresAt && +new Date(c.windowExpiresAt) > now);
   const hoursLeft = c.windowExpiresAt ? Math.round((+new Date(c.windowExpiresAt) - now) / 3600_000) : 0;
   const via = c.channel === "calendar" || c.channel === "web" ? "Gmail" : c.igAccount ? `Instagram (@${c.igAccount.username})` : CHANNEL_LABEL[c.channel];
 
@@ -451,12 +453,12 @@ function Composer({ c }: { c: Conversation }) {
 
   return (
     <div className="sticky bottom-0 border-t border-line bg-bg pt-3 pb-1">
-      {wa && (
+      {windowed && (
         <p className={cn("m-0 mb-2 flex items-center gap-2 font-mono fs-11", windowOpen ? "text-ok" : "text-warn")}>
           <span className={cn("size-1.5 rounded-full", windowOpen ? "bg-ok" : "bg-warn")} />
           {windowOpen
             ? `24-hour window open · ${hoursLeft}h left for free-form replies`
-            : `Window closed ${Math.abs(hoursLeft)}h ago · only approved templates can be sent`}
+            : `Window closed ${Math.abs(hoursLeft)}h ago · ${wa ? "only approved templates can be sent" : "reply from the Instagram app"}`}
         </p>
       )}
       {windowOpen ? (
@@ -484,6 +486,10 @@ function Composer({ c }: { c: Conversation }) {
             </Button>
           </div>
         </form>
+      ) : !wa ? (
+        <div className="rounded-card bg-warn-wash p-4 t-dense text-warn">
+          Instagram only lets the CRM reply within 24 hours of {c.name.split(" ")[0]}'s last message. Reply from the Instagram app{c.igAccount ? ` (@${c.igAccount.username})` : ""} instead — the chat comes back here, and the window reopens when they write again.
+        </div>
       ) : IS_DEMO ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Select value={tpl} onChange={(e) => setTpl(e.target.value)} aria-label="Template" className="sm:max-w-[280px]">

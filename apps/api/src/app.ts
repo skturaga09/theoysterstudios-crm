@@ -70,7 +70,8 @@ const out = ({ _id, ...rest }: { _id: string } & object) => ({ id: _id, ...rest 
 const conversationOut = ({ _id, externalId: _, lastInboundAt, ...rest }: Doc) => ({
   id: _id,
   ...rest,
-  ...(rest.channel === "whatsapp" && lastInboundAt
+  // WhatsApp and Instagram only accept free-form replies for 24 hours after the person's last message.
+  ...((rest.channel === "whatsapp" || rest.channel === "instagram") && lastInboundAt
     ? { windowExpiresAt: new Date(+new Date(String(lastInboundAt)) + 24 * 3_600_000).toISOString() }
     : {}),
 });
@@ -1685,11 +1686,13 @@ export function buildApp({
     const { legalName, gstin } = await getWorkspace();
     if (!legalName) return reply.code(422).send({ error: "Add the studio's legal name in Settings → Workspace first" });
     if (input.kind !== "cash" && !gstin) return reply.code(422).send({ error: "Add the studio's GSTIN in Settings → Workspace first" });
-    if (!(await db.collection<Doc>("companies").countDocuments({ _id: input.companyId }, { limit: 1 }))) return reply.code(422).send({ error: "That company doesn't exist" });
+    const company = await db.collection<Doc>("companies").findOne({ _id: input.companyId }, { projection: { business: 1 } });
+    if (!company) return reply.code(422).send({ error: "That company doesn't exist" });
     const deal = input.dealId ? await db.collection<Doc>("deals").findOne({ _id: input.dealId, companyId: input.companyId }) : null;
     if (input.dealId && !deal) return reply.code(422).send({ error: "That deal doesn't belong to this company" });
-    // The business comes from the deal when there is one (one legal entity and number series either way).
-    const business = input.business ?? (deal?.business as typeof input.business);
+    // The business comes from the deal when there is one, else the client's (one legal entity and number series
+    // either way) — so a Marketing retainer billed without a deal still counts as Marketing in Profit & loss.
+    const business = (deal ? (deal.business ?? "photography") : (input.business ?? company.business)) as typeof input.business;
     // Our and the client's details are copied onto the invoice, so later edits don't change issued invoices.
     return reply.code(201).send(out(await createInvoice(db, client, { ...input, ...(business && { business }), ...(await parties(input.companyId, input.kind)) })));
   });
@@ -1718,7 +1721,10 @@ export function buildApp({
     if (inv.sent || inv.cancelled) return reply.code(409).send({ error: "Only a draft can be edited; use a credit note for a sent invoice" });
     if (changes.dealId && !(await db.collection<Doc>("deals").countDocuments({ _id: changes.dealId, companyId: inv.companyId }, { limit: 1 })))
       return reply.code(422).send({ error: "That deal doesn't belong to this company" });
-    return out((await invoices.findOneAndUpdate({ _id: inv._id }, { $set: changes }, { returnDocument: "after" }))!);
+    // Linking a deal brings its business along.
+    const deal = changes.dealId ? await db.collection<Doc>("deals").findOne({ _id: changes.dealId }, { projection: { business: 1 } }) : null;
+    const set = { ...changes, ...(deal && { business: deal.business ?? "photography" }) };
+    return out((await invoices.findOneAndUpdate({ _id: inv._id }, { $set: set }, { returnDocument: "after" }))!);
   });
   app.post<{ Params: { id: string } }>("/invoices/:id/credit-notes", { preHandler: mayChange("finance") }, async (req, reply) => {
     const result = await createCreditNote(db, client, req.params.id, CreditNoteSchema.parse(req.body), req.member._id);

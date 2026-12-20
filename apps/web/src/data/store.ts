@@ -310,9 +310,13 @@ const raw = create<CrmState>((set, get) => ({
         });
         created.push(`/companies/${company.id}`);
       }
-      const reach = conv.handle.startsWith("+") ? { phone: conv.handle } : conv.handle.startsWith("@") ? { handle: conv.handle } : { email: conv.handle.toLowerCase() };
+      // How to reach them, from the handle: a phone, an Instagram @, an email — or nothing (a profile Instagram
+      // wouldn't share), which used to send email: "" and fail as "Invalid input".
+      const h = conv.handle.trim();
+      const reach: { phone?: string; handle?: string; email?: string } =
+        /^\+?[\d\s-]{7,}$/.test(h) ? { phone: h } : h.startsWith("@") ? { handle: h } : /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(h) ? { email: h.toLowerCase() } : {};
       // Emails are unique, so a returning sender reuses their contact.
-      let contact = "email" in reach ? s.contacts.find((c) => c.email === reach.email) : undefined;
+      let contact = reach.email ? s.contacts.find((c) => c.email === reach.email) : undefined;
       if (!contact) {
         contact = await api<Contact>("/contacts", {
           method: "POST",

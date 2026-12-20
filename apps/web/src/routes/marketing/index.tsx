@@ -92,19 +92,23 @@ function useWork() {
 export function MarketingClientsRoute() {
   const companies = useCrm((s) => s.companies);
   const contacts = useCrm((s) => s.contacts);
+  const deals = useCrm((s) => s.deals);
   const navigate = useNavigate();
   const work = useWork();
+  // A lead turned into a deal from Inbox isn't a client yet: it stays in the Pipeline until won (or set up here by hand).
+  const inPipeline = (c: Company) => !c.clientSince && !c.accountStatus && !c.category && !c.subscription && deals.some((d) => d.companyId === c.id);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [over, setOver] = useState<AccountStatus>();
   const q = query.trim().toLowerCase();
-  const clients = companies.filter(isMarketing).filter((c) => (category === "all" || c.category === category) && (!q || c.name.toLowerCase().includes(q)));
+  const leads = companies.filter((c) => isMarketing(c) && inPipeline(c)).length;
+  const clients = companies.filter((c) => isMarketing(c) && !inPipeline(c)).filter((c) => (category === "all" || c.category === category) && (!q || c.name.toLowerCase().includes(q)));
   const person = (id: string) => contacts.find((x) => x.companyId === id)?.name;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Marketing clients"
-        sub="Every retainer client, with their content, subscription and pending work. Drag a card to change where the account stands."
+        sub={`Every retainer client, with their content, subscription and pending work. Drag a card to change where the account stands.${leads ? ` ${leads} Marketing ${leads === 1 ? "lead is" : "leads are"} still in the Pipeline and appear here once won.` : ""}`}
         stats={ACCOUNT_STATUSES.map((st) => ({ label: ACCOUNT_STATUS_LABEL[st], value: clients.filter((c) => statusOf(c) === st).length, tone: st === "active" ? ("ok" as const) : st === "on_hold" ? ("risk" as const) : ("signal" as const) }))}
         actions={<Button variant="ink" onClick={() => useUi.getState().openComposer("company", { business: "marketing" })}><Plus strokeWidth={1.5} /> Add client</Button>}
       />

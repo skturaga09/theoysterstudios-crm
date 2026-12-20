@@ -350,6 +350,7 @@ describe("auth", () => {
     expect(conv).toMatchObject({ channel: "instagram", name: "Riya Mehta", handle: "@riya.m", assigneeId: meId, unread: true, business: "photography", igAccount: { username: "theoysterstudios" } });
     expect(conv.messages.map((m: { direction: string }) => m.direction)).toEqual(["in", "out"]);
     expect(conv.externalId).toBeUndefined();
+    expect(+new Date(conv.windowExpiresAt) - 1791900000000).toBe(24 * 3_600_000); // Instagram's reply window: 24h after their last message
     const replied = await call("POST", `/conversations/${conv.id}/reply`, { body: "Absolutely — what date do you need it?" });
     expect(replied.statusCode).toBe(200);
     expect(replied.json().messages.at(-1)).toMatchObject({ direction: "out", body: "Absolutely — what date do you need it?" });
@@ -1140,6 +1141,18 @@ describe("api", () => {
     expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${PIN}/messages`);
     expect((await call("POST", `/deals/${d.id}/schedule/m1/remind`)).json()).toEqual({ ok: true }); // the wedding still from Photography's
     expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${keys.whatsappPhoneNumberId}/messages`);
+  });
+
+  it("files an invoice under its deal's business, or the client's when there's no deal", async () => {
+    await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), legalName: "The Oyster Studios LLP", gstin: "29ABCDE1234F1Z5", address: "Bengaluru" });
+    const co = (await call("POST", "/companies", { name: "Brewhouse 27", ownerId: "sr", business: "marketing" })).json();
+    const lines = [{ desc: "December retainer", sac: "998361", qty: 1, ratePaise: 50_000_00 }];
+    const draft = (extra: object = {}) => call("POST", "/invoices", { companyId: co.id, dueAt: "2027-01-10T00:00:00+05:30", supply: "intra", lines, ...extra });
+    const retainer = (await draft()).json();
+    expect(retainer.business).toBe("marketing"); // no deal: the client's business
+    const shoot = (await call("POST", "/deals", { title: "Launch shoot", companyId: co.id, valuePaise: 1, closeAt: "2027-01-01T00:00:00+05:30", ownerId: "sr", channel: "instagram", business: "photography" })).json();
+    expect((await draft({ dealId: shoot.id, business: "marketing" })).json().business).toBe("photography"); // the deal's wins
+    expect((await call("PATCH", `/invoices/${retainer.id}`, { dealId: shoot.id })).json().business).toBe("photography"); // linking a deal later
   });
 
   it("creates Razorpay payment links for invoices and records the payment when it's paid", async () => {

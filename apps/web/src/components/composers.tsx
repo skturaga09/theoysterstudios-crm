@@ -126,10 +126,7 @@ function NewDealForm({ stage, business: initialBusiness, onDone }: { stage?: str
           {BUSINESSES.map((b) => <option key={b} value={b}>{BUSINESS_LABEL[b]}</option>)}
         </Select>
       </Field>
-      <Field label={photo ? "Couple or client" : "Client / company"} hint="Pick an existing client or type a new name.">
-        <Input list="company-options" value={f.client} onChange={set("client")} autoFocus placeholder={photo ? "Riya & Arjun" : "Halcyon Hotels"} />
-        <datalist id="company-options">{s.companies.map((c) => <option key={c.id} value={c.name} />)}</datalist>
-      </Field>
+      <CompanyPicker id="lead-client" label={photo ? "Couple or client" : "Client / company"} value={f.client} onChange={(client) => setF({ ...f, client })} autoFocus placeholder={photo ? "Riya & Arjun" : "Halcyon Hotels"} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Contact person"><Input value={f.person} onChange={set("person")} placeholder={photo ? "Riya Mehta" : "Name"} /></Field>
         <Field label="Phone"><Input type="tel" value={f.phone} onChange={set("phone")} placeholder="+91 98765 43210" className="font-mono" /></Field>
@@ -219,6 +216,69 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
  * "Client" for a new task or a logged call: type part of the client's name, the service or the contact person and pick from the
  * matches (↑ ↓ Enter work), instead of scrolling one long dropdown. Holds the chosen lead's id; × clears it.
  */
+/**
+ * A client's name: matching clients (by name or contact person) are offered as you type — pick one to attach to
+ * them — or keep typing a new name to create one. Says which will happen.
+ */
+function CompanyPicker({ id, label, value, onChange, placeholder, autoFocus, optional }: { id: string; label: string; value: string; onChange: (name: string) => void; placeholder: string; autoFocus?: boolean; optional?: boolean }) {
+  const s = useCrm();
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const typed = value.trim();
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const exact = s.companies.find((c) => c.name.toLowerCase() === typed.toLowerCase());
+  const people = (cid: string) => s.contacts.filter((c) => c.companyId === cid).map((c) => c.name);
+  const matches = words.length && !exact
+    ? s.companies
+        .map((c) => ({ c, who: people(c.id) }))
+        .filter(({ c, who }) => words.every((w) => c.name.toLowerCase().includes(w) || who.some((p) => p.toLowerCase().includes(w))))
+        .sort((a, b) => a.c.name.localeCompare(b.c.name))
+        .slice(0, 8)
+    : [];
+  const shown = open && matches.length > 0;
+  const choose = (name: string) => { onChange(name); setOpen(false); setAt(0); };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="fs-12.5 font-medium">{label}</label>
+      <Input
+        id={id}
+        value={value}
+        autoFocus={autoFocus}
+        autoComplete="off"
+        placeholder={placeholder}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setAt(0); }}
+        onBlur={() => setTimeout(() => setOpen(false), 150)} // after a click on a result lands
+        onKeyDown={(e) => {
+          if (!shown) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(matches.length - 1, i + 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
+          else if (e.key === "Enter" && matches[at]) { e.preventDefault(); choose(matches[at].c.name); }
+          else if (e.key === "Escape") setOpen(false);
+        }}
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls={`${id}-results`}
+        aria-autocomplete="list"
+      />
+      {shown && (
+        <ul id={`${id}-results`} role="listbox" aria-label={`Matching ${label.toLowerCase()}`} className="m-0 flex list-none flex-col gap-px rounded-control border border-line bg-surface p-1">
+          {matches.map(({ c, who }, i) => (
+            <li key={c.id} role="option" aria-selected={i === at}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(c.name)} onMouseEnter={() => setAt(i)} className={cn("flex w-full flex-col rounded-[6px] px-2.5 py-1.5 text-left", i === at && "bg-sunken")}>
+                <span className="t-dense font-medium">{c.name}</span>
+                <span className="fs-11.5 text-ink-3">{[c.city, who[0], c.business && BUSINESS_LABEL[c.business]].filter(Boolean).join(" · ") || "Existing client"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <span className={cn("fs-11.5", exact ? "text-ok" : "text-ink-3")}>
+        {exact ? `Existing client — this goes on ${exact.name}.` : typed ? `New — “${typed}” will be added as a client.${matches.length ? " Or pick a match above." : ""}` : `Search existing clients, or type a new name.${optional ? " Optional." : ""}`}
+      </span>
+    </div>
+  );
+}
+
 function ClientSearch({ value, onChange, required }: { value: string; onChange: (dealId: string) => void; required?: boolean }) {
   const s = useCrm();
   const [q, setQ] = useState("");
@@ -604,10 +664,7 @@ function NewContactForm({ onDone }: { onDone: () => void }) {
           {BUSINESSES.map((b) => <option key={b} value={b}>{BUSINESS_LABEL[b]}</option>)}
         </Select>
       </Field>
-      <Field label="Company" hint="Pick an existing company or type a new name. Optional.">
-        <Input list="contact-company-options" value={f.company} onChange={set("company")} placeholder="Halcyon Hotels" />
-        <datalist id="contact-company-options">{s.companies.map((c) => <option key={c.id} value={c.name} />)}</datalist>
-      </Field>
+      <CompanyPicker id="contact-company" label="Company" optional value={f.company} onChange={(company) => setF({ ...f, company })} placeholder="Halcyon Hotels" />
       <div className="grid grid-cols-2 gap-3">
         <Field label="Email"><Input type="email" value={f.email} onChange={set("email")} placeholder="riya@halcyon.in" className="font-mono" /></Field>
         <Field label="Phone"><Input type="tel" value={f.phone} onChange={set("phone")} placeholder="+91 98765 43210" className="font-mono" /></Field>
