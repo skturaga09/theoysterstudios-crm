@@ -190,7 +190,10 @@ export const CreateInvoiceSchema = z.object({
 /** A draft can change everything except who it's for and when it was issued (its number belongs to that year). */
 export const UpdateDraftInvoiceSchema = patchOf(CreateInvoiceSchema.pick({ dealId: true, dueAt: true, supply: true, lines: true }));
 
-export const RecordPaymentSchema = z.object({ amountPaise: paise.refine((v) => v > 0, "Amount must be positive"), at: iso.optional() });
+/** A payment, and the TDS the client deducted from it (income tax they pay on our behalf; it settles the invoice). */
+export const RecordPaymentSchema = z
+  .object({ amountPaise: paise, tdsPaise: paise.optional(), at: iso.optional() })
+  .refine((p) => p.amountPaise + (p.tdsPaise ?? 0) > 0, "Amount must be positive");
 
 /* ---------- Workspace (Settings → Workspace) ---------- */
 /** Blank is allowed ("not set yet"); anything else must match `schema`. */

@@ -7,6 +7,7 @@ import { buildApp } from "./app";
 import { leadAlerts, morningSummary } from "./notifications";
 import { ensureAdmin, type Verify } from "./auth";
 import { syncGoogle } from "./google";
+import { invoiceTotals } from "@pinnacle/shared";
 import { billSubscriptions } from "./subscriptions";
 import { refreshToken } from "./instagram";
 import { connect } from "./db";
@@ -631,6 +632,21 @@ describe("api", () => {
     expect((await call("POST", `/invoices/${inv.id}/payments`, { amountPaise: 100000 })).json().payments).toHaveLength(1);
     expect((await call("POST", `/invoices/${inv.id}/payments`, { amountPaise: 18001 })).statusCode).toBe(409); // ₹180.01 > ₹180 due
     expect((await call("POST", `/invoices/${inv.id}/payments`, { amountPaise: 18000 })).json().payments).toHaveLength(2);
+  });
+
+  it("settles an invoice with a payment and the TDS the client deducted", async () => {
+    // ₹53,000 + 18% = ₹62,540; the client pays ₹61,289 and deducts ₹1,251 TDS.
+    const inv = (await call("POST", "/invoices", { companyId: c1, dueAt: "2026-11-13T00:00:00+05:30", supply: "intra", lines: [{ desc: "Retainer", sac: "998361", qty: 1, ratePaise: 53_000_00 }] })).json();
+    await call("POST", `/invoices/${inv.id}/send`);
+    expect((await call("POST", `/invoices/${inv.id}/payments`, { amountPaise: 61_289_00, tdsPaise: 1_251_01 })).statusCode).toBe(409); // a paisa over
+    const paid = (await call("POST", `/invoices/${inv.id}/payments`, { amountPaise: 61_289_00, tdsPaise: 1_251_00 })).json();
+    expect(paid.payments).toEqual([expect.objectContaining({ amountPaise: 61_289_00, tdsPaise: 1_251_00 })]);
+    expect(invoiceTotals(paid)).toMatchObject({ paid: 61_289_00, tds: 1_251_00, due: 0, subtotal: 53_000_00 });
+    // TDS on its own (e.g. a certificate that comes later) is allowed; nothing at all isn't.
+    const other = (await call("POST", "/invoices", { companyId: c1, dueAt: "2026-11-13T00:00:00+05:30", supply: "intra", lines: [{ desc: "Retainer", sac: "998361", qty: 1, ratePaise: 1000_00 }] })).json();
+    await call("POST", `/invoices/${other.id}/send`);
+    expect((await call("POST", `/invoices/${other.id}/payments`, { amountPaise: 0, tdsPaise: 0 })).statusCode).toBe(400);
+    expect((await call("POST", `/invoices/${other.id}/payments`, { amountPaise: 0, tdsPaise: 20_00 })).json().payments[0]).toMatchObject({ amountPaise: 0, tdsPaise: 20_00 });
   });
 
   it("raises cash bills without GST in their own series, out of the GST register", async () => {

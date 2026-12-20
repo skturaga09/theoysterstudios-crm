@@ -1,7 +1,7 @@
 import { BUSINESS_SHORT, parseRupees, rupeesText, fmtDate, fmtDay, formatCompact, formatFull, rupees } from "@pinnacle/shared";
 import { Button, cn, Input, MoneyText, Pill, Segmented, Sheet, Table, TBody, TD, TH, THead, toast, TR } from "@pinnacle/ui";
 import { Ban, Download, FileDown, FileText, Link2, Pencil, Plus, ReceiptText, Send } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ClientPhoto } from "../../components/client-photo";
 import { PaymentsDue } from "../../components/payments-due";
@@ -235,7 +235,10 @@ function InvoiceDetail({ inv }: { inv: Invoice }) {
           )}
           <tr className="border-t border-ink"><td colSpan={2} className="pt-2 font-sans font-medium">Total</td><td className="pt-2 text-right font-medium">{formatFull(t.total)}</td></tr>
           {inv.payments.map((p, k) => (
-            <tr key={k}><td colSpan={2} className="pt-1 text-ok">Paid · {fmtDay(p.at)}</td><td className="pt-1 text-right text-ok">−{formatFull(p.amountPaise)}</td></tr>
+            <Fragment key={k}>
+              {p.amountPaise > 0 && <tr><td colSpan={2} className="pt-1 text-ok">Paid · {fmtDay(p.at)}</td><td className="pt-1 text-right text-ok">−{formatFull(p.amountPaise)}</td></tr>}
+              {!!p.tdsPaise && <tr><td colSpan={2} className="pt-1 text-ink-2">TDS deducted by the client · {fmtDay(p.at)}</td><td className="pt-1 text-right text-ink-2">−{formatFull(p.tdsPaise)}</td></tr>}
+            </Fragment>
           ))}
           {inv.credits?.map((c) => (
             <tr key={c.creditNoteId}>
@@ -259,6 +262,7 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
   const t = invoiceTotals(inv);
   const navigate = useNavigate();
   const [amount, setAmount] = useState("");
+  const [tds, setTds] = useState("");
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
@@ -376,14 +380,17 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
           className="ml-auto flex items-center gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            const v = amount.trim() ? parseRupees(amount) : t.due; // blank = the full balance
-            if (!v || v <= 0) return toast("Enter the amount received in rupees, for example 58,950");
-            if (v > t.due) return toast(`That's more than the ${formatFull(t.due)} still due`);
-            const paise = v;
-            if (await run("/payments", { amountPaise: paise }, `Payment of ${formatCompact(paise)} recorded`)) setAmount("");
+            const tdsPaise = tds.trim() ? parseRupees(tds) : 0;
+            if (tdsPaise === undefined || tdsPaise < 0) return toast("Enter the TDS in rupees, for example 1,251");
+            const v = amount.trim() ? parseRupees(amount) : t.due - tdsPaise; // blank = the rest of the balance
+            if (v === undefined || v < 0 || v + tdsPaise <= 0) return toast("Enter the amount received in rupees, for example 58,950");
+            if (v + tdsPaise > t.due) return toast(`That's more than the ${formatFull(t.due)} still due`);
+            const done = tdsPaise ? `${formatCompact(v)} received and ${formatCompact(tdsPaise)} TDS recorded` : `Payment of ${formatCompact(v)} recorded`;
+            if (await run("/payments", { amountPaise: v, ...(tdsPaise && { tdsPaise }) }, done)) { setAmount(""); setTds(""); }
           }}
         >
           <Input aria-label="Amount received in rupees" inputMode="decimal" placeholder={`₹${rupeesText(t.due)}`} value={amount} onChange={(e) => setAmount(e.target.value)} className="h-7 w-32 font-mono" />
+          <Input aria-label="TDS the client deducted, in rupees" title="Income tax the client deducted and paid for you. It settles the invoice; claim it back in your tax return." inputMode="decimal" placeholder="TDS ₹0" value={tds} onChange={(e) => setTds(e.target.value)} className="h-7 w-24 font-mono" />
           <Button variant="ink" size="sm" type="submit" disabled={busy}>Record payment</Button>
         </form>
       ) : null}

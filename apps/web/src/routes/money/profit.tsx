@@ -19,6 +19,36 @@ const margin = (profit: number, revenue: number) => (revenue > 0 ? `${Math.round
 /** Indian financial year start (1 April) for a day, as "2026-04". */
 const fyStart = (day: string) => (Number(day.slice(5, 7)) >= 4 ? `${day.slice(0, 4)}-04` : `${Number(day.slice(0, 4)) - 1}-04`);
 
+/** TDS clients deducted from their payments this financial year: the studio claims it back against income tax. */
+function TdsDeducted({ fy }: { fy: string }) {
+  const s = useCrm();
+  const rows = s.invoices
+    .filter((i) => !i.cancelled)
+    .flatMap((i) => i.payments.filter((p) => p.tdsPaise && istDay(p.at).slice(0, 7) >= fy).map((p) => ({ i, at: p.at, tds: p.tdsPaise! })))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  if (!rows.length) return null;
+  const name = (id: string) => s.companies.find((c) => c.id === id)?.name ?? "—";
+  return (
+    <section className={tile}>
+      <h2 className="t-eyebrow m-0 mb-2 text-ink-3">TDS deducted by clients · {formatFull(rows.reduce((a, r) => a + r.tds, 0))} this financial year</h2>
+      <Table>
+        <THead><TR interactive={false}><TH>Date</TH><TH>Client</TH><TH>Invoice</TH><TH align="right">TDS</TH></TR></THead>
+        <TBody>
+          {rows.map((r, k) => (
+            <TR key={k} interactive={false}>
+              <TD>{new Date(r.at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</TD>
+              <TD>{name(r.i.companyId)}</TD>
+              <TD className="font-mono">{r.i.number}</TD>
+              <TD align="right" numeric>{formatFull(r.tds)}</TD>
+            </TR>
+          ))}
+        </TBody>
+      </Table>
+      <p className="t-meta m-0 mt-2 text-ink-3">Not an expense and not a discount: the sale stays in full. Check it against Form 26AS and claim it in the income tax return.</p>
+    </section>
+  );
+}
+
 /**
  * Every Marketing client's profit over the last six months, side by side: invoiced before GST (less credit notes)
  * minus their expenses, counted as the rest of this page counts it. Hover a figure for its split.
@@ -393,6 +423,8 @@ export function ProfitRoute() {
           </TBody>
         </Table>
       </section>
+
+      <TdsDeducted fy={fy} />
 
       <GstRegister />
     </div>

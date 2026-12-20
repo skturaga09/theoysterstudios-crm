@@ -5,7 +5,8 @@ export type InvoiceMath = {
   kind?: "tax" | "cash";
   supply: "intra" | "inter";
   lines: { qty: number; ratePaise: Paise }[];
-  payments: { amountPaise: Paise }[];
+  /** Money received; tdsPaise is income tax the client withheld from that payment (it settles the invoice too). */
+  payments: { amountPaise: Paise; tdsPaise?: Paise }[];
   /** Credit notes raised against the invoice (their total including GST). */
   credits?: { totalPaise: Paise }[];
 };
@@ -16,6 +17,7 @@ export function invoiceTotals(inv: InvoiceMath) {
   const gst = inv.kind === "cash" ? 0 : Math.round(subtotal * 0.18);
   const total = subtotal + gst;
   const paid = inv.payments.reduce((a, p) => a + p.amountPaise, 0);
+  const tds = inv.payments.reduce((a, p) => a + (p.tdsPaise ?? 0), 0);
   const credited = (inv.credits ?? []).reduce((a, c) => a + c.totalPaise, 0);
   return {
     subtotal,
@@ -24,7 +26,8 @@ export function invoiceTotals(inv: InvoiceMath) {
     igst: inv.supply === "inter" ? gst : 0,
     total,
     paid,
+    tds,
     credited,
-    due: Math.max(0, total - paid - credited),
+    due: Math.max(0, total - paid - tds - credited),
   };
 }

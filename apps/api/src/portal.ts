@@ -85,7 +85,7 @@ export async function portalView(db: Db, projectId: string, studio: { studioName
         companyId: i.companyId,
         supply: i.supply,
         lines: i.lines,
-        payments: ((i.payments as { at: string; amountPaise: number }[] | undefined) ?? []).map(({ at, amountPaise }) => ({ at, amountPaise })),
+        payments: ((i.payments as { at: string; amountPaise: number; tdsPaise?: number }[] | undefined) ?? []).map(({ at, amountPaise, tdsPaise }) => ({ at, amountPaise, ...(tdsPaise && { tdsPaise }) })),
         credits: i.credits,
         seller: i.seller,
         buyer: i.buyer,

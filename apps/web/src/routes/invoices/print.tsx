@@ -285,12 +285,15 @@ export function TaxDocument({ doc: inv, credit, quote }: { doc?: PrintableDoc; c
             )}
             <dt className="bl border-t pt-1 font-sans font-semibold">{credit ? "Total credit (₹)" : "Total (₹)"}</dt><dd className="bl m-0 border-t pt-1 text-right font-semibold">{inr(t.total)}</dd>
             {inv.payments.map((p, k) => (
-              <div key={k} className="contents"><dt className="i2">Received {fmtDate(p.at)}</dt><dd className="m-0 text-right">−{inr(p.amountPaise)}</dd></div>
+              <div key={k} className="contents">
+                {p.amountPaise > 0 && <><dt className="i2">Received {fmtDate(p.at)}</dt><dd className="m-0 text-right">−{inr(p.amountPaise)}</dd></>}
+                {!!p.tdsPaise && <><dt className="i2">TDS deducted {fmtDate(p.at)}</dt><dd className="m-0 text-right">−{inr(p.tdsPaise)}</dd></>}
+              </div>
             ))}
             {inv.credits?.map((c) => (
               <div key={c.creditNoteId} className="contents"><dt className="i2">Credit note {c.number}</dt><dd className="m-0 text-right">−{inr(c.totalPaise)}</dd></div>
             ))}
-            {(t.paid > 0 || t.credited > 0) && <><dt className="font-sans font-semibold">Balance due (₹)</dt><dd className="m-0 text-right font-semibold">{inr(t.due)}</dd></>}
+            {(t.paid > 0 || t.tds > 0 || t.credited > 0) && <><dt className="font-sans font-semibold">Balance due (₹)</dt><dd className="m-0 text-right font-semibold">{inr(t.due)}</dd></>}
           </dl>
         </section>
 

@@ -613,14 +613,21 @@ function Subscription({ c, canRun }: { c: Company; canRun: boolean }) {
         <h2 className="t-eyebrow m-0 text-ink-3">Payments</h2>
         <p className="m-0 flex flex-wrap items-center gap-2 fs-12.5">
           <Pill tone={status.tone}>{status.label}</Pill>
-          {status.last && <span className="text-ink-3">latest sent invoice {status.last.number}</span>}
+          {status.last && <span className="text-ink-3">latest sent invoice <Link to={`/invoices?open=${status.last.id}`} className="font-mono underline hover:text-ink">{status.last.number}</Link></span>}
         </p>
-        {status.drafts.length > 0 && <p className="t-meta m-0 text-warn">{status.drafts.length === 1 ? `Draft ${status.drafts[0]!.number} is` : `${status.drafts.length} drafts are`} waiting to be checked and sent.</p>}
+        {status.drafts.length > 0 && (
+          <p className="t-meta m-0 text-warn">
+            {status.drafts.length === 1 ? "Draft " : "Drafts "}
+            {status.drafts.map((d, k) => <span key={d.id}>{k > 0 && ", "}<Link to={`/invoices?open=${d.id}`} className="font-mono underline hover:text-ink">{d.number}</Link></span>)}
+            {status.drafts.length === 1 ? " is" : " are"} waiting to be checked and sent.
+          </p>
+        )}
+        {status.last && status.label !== "Paid" && <Button asChild size="sm" className="self-start"><Link to={`/invoices?open=${status.last.id}`}>Record payment on {status.last.number}</Link></Button>}
         <p className="m-0 font-serif fs-30 leading-none tnum">{formatCompact(due)}</p>
         <p className="t-meta m-0 text-ink-3">still to collect, across {invoices.length} sent {invoices.length === 1 ? "invoice" : "invoices"}</p>
         {overdue.length > 0 && <p className="t-meta m-0 text-risk">{overdue.length} overdue {overdue.length === 1 ? "invoice" : "invoices"}: {overdue.map((i) => i.number).join(", ")}</p>}
         {sub?.autoInvoice && sub.renewalDate && sub.renewalDate < addDays(istDay(new Date().toISOString()), -7) && <p className="t-meta m-0 text-warn">The next invoice date has passed, so no draft will be made: set a new date.</p>}
-        <p className="t-meta m-0 text-ink-3">Record payments on the invoice (or they're marked paid automatically when the client pays by the Razorpay link).</p>
+        <p className="t-meta m-0 text-ink-3">Mark an invoice paid in Invoices: open it and use Record payment (with any TDS the client deducted). Payments through the Razorpay link are recorded automatically.</p>
         <Link to="/invoices" className="t-meta text-ink-3 hover:text-ink">Invoices →</Link>
       </section>
     </div>

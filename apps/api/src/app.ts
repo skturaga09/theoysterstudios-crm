@@ -1753,7 +1753,7 @@ export function buildApp({
   });
   /** In a transaction so two payments recorded at once can't together exceed the balance. */
   app.post<{ Params: { id: string } }>("/invoices/:id/payments", { preHandler: mayChange("finance") }, async (req, reply) => {
-    const { amountPaise, at = now() } = RecordPaymentSchema.parse(req.body);
+    const { amountPaise, tdsPaise = 0, at = now() } = RecordPaymentSchema.parse(req.body);
     const session = client.startSession();
     try {
       const result = await session.withTransaction(async () => {
@@ -1762,8 +1762,8 @@ export function buildApp({
         if (inv.cancelled) return { code: 409, body: { error: "This invoice was cancelled" } };
         if (!inv.sent) return { code: 409, body: { error: "Send the invoice before recording a payment" } };
         const { due } = invoiceTotals(inv);
-        if (amountPaise > due) return { code: 409, body: { error: `Payment is more than the balance due (${formatFull(due)})` } };
-        return { code: 200, body: out((await invoices.findOneAndUpdate({ _id: inv._id }, { $push: { payments: { at, amountPaise } } }, { returnDocument: "after", session }))!) };
+        if (amountPaise + tdsPaise > due) return { code: 409, body: { error: `Payment${tdsPaise ? " and TDS together are" : " is"} more than the balance due (${formatFull(due)})` } };
+        return { code: 200, body: out((await invoices.findOneAndUpdate({ _id: inv._id }, { $push: { payments: { at, amountPaise, ...(tdsPaise && { tdsPaise }) } } }, { returnDocument: "after", session }))!) };
       });
       return reply.code(result.code).send(result.body);
     } finally {
