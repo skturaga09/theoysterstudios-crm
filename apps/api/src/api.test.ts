@@ -1143,6 +1143,14 @@ describe("api", () => {
     expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${keys.whatsappPhoneNumberId}/messages`);
   });
 
+  it("edits a client's contact, including clearing their email", async () => {
+    const co = (await call("POST", "/companies", { name: "Kiln Coffee", ownerId: "sr", business: "marketing" })).json();
+    const ct = (await call("POST", "/contacts", { name: "Tara", companyId: co.id, ownerId: "sr", source: "referral", email: "tara@kiln.in" })).json();
+    expect((await call("PATCH", `/contacts/${ct.id}`, { name: "Tara Nair", phone: "+91 98450 11122" })).json()).toMatchObject({ name: "Tara Nair", phone: "+91 98450 11122", email: "tara@kiln.in" });
+    expect((await call("PATCH", `/contacts/${ct.id}`, { email: null })).json().email).toBeUndefined();
+    expect((await call("PATCH", `/contacts/${ct.id}`, { email: "not-an-email" })).statusCode).toBe(400);
+  });
+
   it("files an invoice under its deal's business, or the client's when there's no deal", async () => {
     await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), legalName: "The Oyster Studios LLP", gstin: "29ABCDE1234F1Z5", address: "Bengaluru" });
     const co = (await call("POST", "/companies", { name: "Brewhouse 27", ownerId: "sr", business: "marketing" })).json();

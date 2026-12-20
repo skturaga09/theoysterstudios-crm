@@ -15,7 +15,7 @@ import {
   type AccountStatus,
   type PaymentStatus,
 } from "@pinnacle/shared";
-import { Avatar, Button, cn, Input, Pill, Segmented, Select, toast, type PillTone } from "@pinnacle/ui";
+import { Avatar, Button, cn, Input, Pill, Segmented, Select, Textarea, toast, type PillTone } from "@pinnacle/ui";
 import { ArrowLeft, ChevronRight, ExternalLink, FolderOpen, Link2, Mail, Megaphone, Phone, Plus, Search } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
@@ -30,7 +30,7 @@ import { invoiceStatus, isMarketingClient } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import { ServiceCosts } from "../records/client";
-import type { Company } from "../../data/types";
+import type { Company, Contact } from "../../data/types";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { useUi } from "../../lib/ui-store";
@@ -241,6 +241,75 @@ function Card({ title, link, children, className }: { title: string; link?: Reac
   );
 }
 
+/** Edit a marketing client's details and main contact in place. */
+function ClientInfoForm({ c, contact, onDone }: { c: Company; contact?: Contact; onDone: () => void }) {
+  const companies = useCrm((s) => s.companies);
+  const [f, setF] = useState({ name: c.name, domain: c.domain === "—" ? "" : (c.domain ?? ""), city: c.city ?? "", gstin: c.gstin ?? "", address: c.address ?? "", person: contact?.name ?? "", phone: contact?.phone ?? "", email: contact?.email ?? "" });
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const input = (k: keyof typeof f, label: string, props: React.ComponentProps<typeof Input> = {}) => (
+    <label className="flex flex-col gap-1">
+      <span className="fs-11.5 text-ink-3">{label}</span>
+      <Input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className="h-8" {...props} />
+    </label>
+  );
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const name = f.name.trim(), email = f.email.trim().toLowerCase();
+        if (!name) return setError("The client needs a name.");
+        if (companies.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === name.toLowerCase())) return setError(`Another client is already called ${name}.`);
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setError("Check the email address.");
+        if (IS_DEMO) return void (useCrm.setState((s) => ({ companies: s.companies.map((x) => (x.id === c.id ? { ...x, name, domain: f.domain.trim(), city: f.city.trim(), gstin: f.gstin.trim(), address: f.address.trim() } : x)) })), onDone());
+        setBusy(true);
+        setError(undefined);
+        try {
+          const co = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body: { name, domain: f.domain.trim(), city: f.city.trim(), gstin: f.gstin.trim(), address: f.address.trim() } });
+          const person = { name: f.person.trim(), phone: f.phone.trim() };
+          let ct: Contact | undefined;
+          if (contact) {
+            if (person.name !== contact.name || person.phone !== (contact.phone ?? "") || email !== (contact.email ?? ""))
+              ct = await api<Contact>(`/contacts/${contact.id}`, { method: "PATCH", body: { name: person.name || contact.name, phone: person.phone, email: email || null } });
+          } else if (person.name || person.phone || email) {
+            ct = await api<Contact>("/contacts", { method: "POST", body: { name: person.name || name, companyId: c.id, ownerId: c.ownerId, source: "referral", business: "marketing", ...(person.phone && { phone: person.phone }), ...(email && { email }) } });
+          }
+          useCrm.setState((s) => ({
+            companies: s.companies.map((x) => (x.id === co.id ? co : x)),
+            contacts: ct ? (contact ? s.contacts.map((x) => (x.id === ct!.id ? ct! : x)) : [ct, ...s.contacts]) : s.contacts,
+          }));
+          toast(`Saved ${co.name}`);
+          onDone();
+        } catch (err) {
+          setError((err as Error).message.includes("Invalid") ? "Check the GSTIN (15 characters, like 29ABCDE1234F1Z5) and the email." : (err as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {input("name", "Client name")}
+      <div className="grid grid-cols-2 gap-2">
+        {input("person", "Contact person")}
+        {input("phone", "Phone", { type: "tel", className: "h-8 font-mono" })}
+        {input("email", "Email", { type: "email" })}
+        {input("domain", "Website", { placeholder: "brand.com" })}
+        {input("city", "City")}
+        {input("gstin", "GSTIN", { className: "h-8 font-mono" })}
+      </div>
+      <label className="flex flex-col gap-1">
+        <span className="fs-11.5 text-ink-3">Billing address</span>
+        <Textarea rows={2} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
+      </label>
+      {error && <p role="alert" className="t-meta m-0 text-risk">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onDone}>Cancel</Button>
+        <Button type="submit" variant="ink" size="sm" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+      </div>
+    </form>
+  );
+}
+
 function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
   const s = useCrm();
   const contact = s.contacts.find((x) => x.companyId === c.id);
@@ -249,10 +318,14 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
   const [, setParams] = useSearchParams();
   const toContent = <button onClick={() => setParams({ tab: "content" })} className="t-meta text-ink-3 hover:text-ink">Content calendar →</button>;
   const row = "grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2 py-1.5 fs-12.5";
+  const canEditInfo = useCanEdit(c.ownerId);
+  const [editing, setEditing] = useState(false);
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <div className="flex flex-col gap-4">
-        <Card title="Client information" link={<Link to={`/clients/${c.id}`} className="t-meta text-ink-3 hover:text-ink">Edit details →</Link>}>
+        {/* Edited here, not on the Photography client page (which has no contact fields). */}
+        <Card title="Client information" link={canEditInfo && !editing ? <button onClick={() => setEditing(true)} className="t-meta text-ink-3 hover:text-ink">Edit details</button> : undefined}>
+          {editing ? <ClientInfoForm c={c} contact={contact} onDone={() => setEditing(false)} /> : <>
           <div className={row}><span className="text-ink-3">Business type</span>
             <Select aria-label="Business type" disabled={!canRun} value={c.category ?? ""} onChange={(e) => void saveCompany(c, { category: e.target.value || undefined })} className="h-8">
               <option value="">Not set</option>{CLIENT_CATEGORIES.map((x) => <option key={x}>{x}</option>)}
@@ -268,6 +341,9 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
           <div className={row}><span className="text-ink-3">Email</span><span className="truncate">{contact?.email ?? "—"}</span></div>
           <div className={row}><span className="text-ink-3">Website</span>{c.domain ? <a href={`https://${c.domain}`} target="_blank" rel="noreferrer" className="truncate text-signal hover:underline">{c.domain}</a> : <span>—</span>}</div>
           <div className={row}><span className="text-ink-3">City</span><span>{c.city || "—"}</span></div>
+          <div className={row}><span className="text-ink-3">GSTIN</span><span className="font-mono">{c.gstin || "Unregistered"}</span></div>
+          <div className={row}><span className="text-ink-3">Billing address</span><span className="whitespace-pre-line">{c.address || "—"}</span></div>
+          </>}
         </Card>
 
         <Card title="Brand assets">

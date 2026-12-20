@@ -124,7 +124,8 @@ export const CreateContactSchema = z.object({
   source: ChannelSchema,
   business: BusinessSchema.optional(),
 });
-export const UpdateContactSchema = patchOf(CreateContactSchema);
+// null clears the email (contacts are matched by it, so it can't be saved as "").
+export const UpdateContactSchema = patchOf(CreateContactSchema).extend({ email: z.string().trim().toLowerCase().pipe(z.email()).nullable().optional() });
 
 export const CreateDealSchema = z.object({
   title: z.string().trim().min(1).max(160),
