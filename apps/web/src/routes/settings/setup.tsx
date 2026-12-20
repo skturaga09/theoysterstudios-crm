@@ -442,9 +442,18 @@ export function MetaSetup({ state, accounts, onChanged }: { state: SetupState; a
             </div>
           );
         })}
-        <p className="t-meta m-0 p-4 text-ink-3">
-          Instagram signs in whichever account your browser is logged into. Before connecting, sign out of Instagram (or use a private window) and sign in as the account for that business. The CRM refuses the wrong account instead of switching it.
-        </p>
+        {/* The checklist people need when connecting a second account; Meta refuses one that skips steps 1–2. */}
+        <div className="p-4">
+          <p className="t-dense m-0 font-medium">How to connect an account</p>
+          <ol className="t-meta m-0 mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-ink-2">
+            <li>On that Instagram account: Settings → Account type and tools → it must say <strong>Business</strong>. Then Settings → Messages and story replies → Message controls → Connected tools → turn on <strong>Allow access to messages</strong>.</li>
+            <li>In the Meta app (developers.facebook.com → <em>The Oyster Studios CRM</em>): App roles → Roles → Add people → <strong>Instagram Tester</strong> → the account's username. Then on that Instagram account: Settings → Apps and websites → <strong>Tester invites → Accept</strong>. Skipping this is the usual reason Instagram "refuses this account".</li>
+            <li>Open a <strong>private / incognito window</strong>, log in to the CRM, come back here and click <strong>Connect</strong> on the right business.</li>
+            <li>Sign in to Instagram as <strong>that business's account</strong> and allow the permissions. You land back here with "Connected @…".</li>
+            <li>Test it: send a DM to the account from a personal Instagram. It appears in Inbox within about 30 seconds, labelled with the business.</li>
+          </ol>
+          <p className="t-meta m-0 mt-2 text-ink-3">The CRM refuses the wrong account instead of switching it, so a mistake can't disconnect the other business. If it says Instagram refused the account, recheck steps 1 and 2.</p>
+        </div>
       </div>
     </div>
   );
