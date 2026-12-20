@@ -1,5 +1,5 @@
 import { fmtDate, formatFull, invoiceTotals } from "@pinnacle/shared";
-import { Button, Input, MoneyText, Pill, toast } from "@pinnacle/ui";
+import { Button, confirmDialog, Input, MoneyText, Pill, toast } from "@pinnacle/ui";
 import { FileSignature, MessageCircle, Plus, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { useState } from "react";
@@ -124,7 +124,10 @@ export function DealPayments({ deal }: { deal: Deal }) {
                       </Button>
                     ))}
                     {!inv && canPlan && (
-                      <Button size="icon-sm" variant="ghost" aria-label={`Remove ${m.label}`} onClick={() => setSchedule(deal.id, schedule.filter((x) => x.id !== m.id))}><Trash2 strokeWidth={1.5} /></Button>
+                      <Button size="icon-sm" variant="ghost" aria-label={`Remove ${m.label}`} onClick={async () => {
+                        if (!(await confirmDialog({ title: `Remove “${m.label}”?`, body: `This payment stage (${formatFull(m.amountPaise)} + GST) comes off the schedule, Payments due and reminders.`, confirm: "Remove stage" }))) return;
+                        setSchedule(deal.id, schedule.filter((x) => x.id !== m.id));
+                      }}><Trash2 strokeWidth={1.5} /></Button>
                     )}
                   </span>
                 </div>
