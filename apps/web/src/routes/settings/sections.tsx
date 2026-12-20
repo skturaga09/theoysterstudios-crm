@@ -311,7 +311,18 @@ export function IntegrationsRoute() {
     // Instagram signs in whichever account the browser is on; these keep a business's DMs from being re-pointed.
     else if (result === "in-use") toast(`${who} is already connected for the other business. Sign out of Instagram (or use a private window), then sign in as the right account.`);
     else if (result === "wrong-account") toast(`${who} isn't the account connected for this business — nothing changed. To switch accounts, Disconnect it first.`);
-    else if (result) toast("Couldn't connect Instagram — check the three keys and the redirect URI, then try again");
+    else if (result) {
+      const why = params.get("detail");
+      // The sign-in worked but Meta refused the account: it isn't allowed on the app yet, not a keys problem.
+      const refused = why && /unsupported request|does not exist|permission/i.test(why);
+      toast(
+        refused
+          ? `Instagram refused this account (Meta said: ${why}). Make sure it's a Business account, and that it's added as an Instagram Tester in the Meta app and has accepted the invite in Instagram → Settings → Apps and websites → Tester invites.`
+          : why
+            ? `Couldn't connect Instagram — Meta said: ${why}`
+            : "Couldn't connect Instagram — check the three keys and the redirect URI, then try again",
+      );
+    }
     const google = params.get("google");
     if (google === "connected") toast(`Connected ${params.get("detail") ?? "Google"} — new emails and bookings will appear in Inbox`);
     else if (google === "cancelled") toast("Google sign-in was cancelled");

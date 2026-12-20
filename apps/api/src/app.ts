@@ -385,7 +385,7 @@ export function buildApp({
       return back("connected", `@${got.username}`);
     } catch (e) {
       app.log.error(e);
-      return back("error");
+      return back("error", (e as Error).message.slice(0, 200)); // Meta's own reason, shown in Settings
     }
   });
   app.post("/integrations/instagram/disconnect", { preHandler: adminOnly }, async (req) => {
