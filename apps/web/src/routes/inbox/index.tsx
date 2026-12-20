@@ -266,6 +266,7 @@ function Thread({ c }: { c: Conversation }) {
             <ChannelChip channel={c.channel} />
             <span className="font-mono fs-11.5">{c.handle}</span>
             {c.igAccount && <span>to @{c.igAccount.username}</span>}
+            {c.page && <span>· {c.page} Page</span>}
             <span>·</span>
             <span>{c.company ? `${c.company}, ` : ""}{c.city}</span>
           </p>

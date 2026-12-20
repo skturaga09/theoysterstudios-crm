@@ -6,14 +6,18 @@
  * pages_show_list and pages_read_engagement, assigned the Page. The CRM swaps it for the Page's own token and
  * subscribes the Page to the app's "leadgen" webhook; Meta then posts each new lead's id, and the CRM fetches it.
  */
-import { ObjectId, MongoServerError, type Db } from "mongodb";
-import { routeLead, type RoutingRule } from "@pinnacle/shared";
-import type { Doc } from "./db";
+import type { Db } from "mongodb";
+import { routeLead, type Business, type RoutingRule } from "@pinnacle/shared";
+import { storeMessage, type Doc } from "./db";
 import type { Fetch } from "./instagram";
 
 export const GRAPH = "https://graph.facebook.com/v23.0";
 
-export type LeadAdsIntegration = { _id: "leadads"; pageId: string; pageName: string; pageToken: string; connectedAt: string; connectedBy: string; lastEventAt?: string };
+/** One Facebook Page per business: the Oyster Studios Page for Photography (the original doc), Pinnacle's for Marketing. */
+export const LEADADS_DOC: Record<Business, string> = { photography: "leadads", marketing: "leadads:marketing" };
+
+/** Unset `business` on the original doc = Photography; its leads become that business's. */
+export type LeadAdsIntegration = { _id: string; business?: Business; pageId: string; pageName: string; pageToken: string; connectedAt: string; connectedBy: string; lastEventAt?: string };
 
 async function graph<T>(f: Fetch, path: string, params: Record<string, string>, init?: RequestInit): Promise<T> {
   const res = await f(`${GRAPH}/${path}?${new URLSearchParams(params)}`, init);
@@ -56,44 +60,29 @@ type Payload = { object?: string; entry?: { id?: string; changes?: { field?: str
 export async function handleLeadgen(db: Db, f: Fetch, payload: Payload) {
   if (payload.object !== "page") return { stored: 0 };
   const integrations = db.collection<LeadAdsIntegration>("integrations");
-  const la = await integrations.findOne({ _id: "leadads" });
-  if (!la) return { stored: 0 };
-  const conversations = db.collection<Doc>("conversations");
-  const seen = db.collection<{ _id: string; at: string }>("seenMessages");
+  const pages = await integrations.find({ _id: { $in: Object.values(LEADADS_DOC) } }).toArray();
+  const seen = db.collection<{ _id: string }>("seenMessages");
+  const heard = new Set<string>();
   let stored = 0;
   for (const entry of payload.entry ?? []) {
-    if (entry.id !== la.pageId) continue; // only the connected Page
+    const la = pages.find((p) => p.pageId === entry.id); // only connected Pages
+    if (!la) continue;
+    const business = la.business ?? "photography";
     for (const ch of entry.changes ?? []) {
       const id = ch.field === "leadgen" ? ch.value?.leadgen_id : undefined;
-      if (!id) continue;
-      try {
-        await seen.insertOne({ _id: `leadads:${id}`, at: new Date().toISOString() });
-      } catch (e) {
-        if (e instanceof MongoServerError && e.code === 11000) continue;
-        throw e;
-      }
-      let lead: Lead;
-      try {
-        lead = await graph<Lead>(f, id, { fields: "created_time,field_data,ad_name,campaign_name,form_id", access_token: la.pageToken });
-      } catch (e) {
-        await seen.deleteOne({ _id: `leadads:${id}` }); // let Meta's retry try again
-        throw e;
-      }
+      if (!id || (await seen.findOne({ _id: `leadads:${id}` }))) continue; // Meta sends some twice
+      const lead = await graph<Lead>(f, id, { fields: "created_time,field_data,ad_name,campaign_name,form_id", access_token: la.pageToken });
       const l = readLead(lead);
       const at = lead.created_time ? new Date(lead.created_time).toISOString() : new Date().toISOString();
       const message = { id, direction: "in", body: l.body, at };
       const key = l.email ?? l.phone?.replace(/\D/g, "") ?? id;
-      const existing = await conversations.findOne({ channel: "facebook", externalId: key });
-      if (existing) {
-        await conversations.updateOne({ _id: existing._id }, { $push: { messages: message } as never, $set: { lastMessageAt: at, unread: true } });
-      } else {
+      // Someone who fills in forms for both businesses gets a lead for each; Photography keeps the plain key (older leads).
+      const externalId = business === "marketing" ? `marketing:${key}` : key;
+      const fresh = await storeMessage(db, `leadads:${id}`, { channel: "facebook", externalId }, message, { lastMessageAt: at, unread: true }, async () => {
         const rules = (await db.collection<{ _id: string; rules: RoutingRule[] }>("routing").findOne({ _id: "rules" }))?.rules ?? [];
         const active = new Set((await db.collection<Doc>("members").find({ status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((x) => x._id));
         const contact = l.email ? await db.collection<Doc>("contacts").findOne({ email: l.email }) : null;
-        await conversations.insertOne({
-          _id: new ObjectId().toHexString(),
-          channel: "facebook",
-          externalId: key,
+        return {
           name: l.name ?? l.email ?? l.phone ?? "Lead Ads enquiry",
           handle: l.phone ?? l.email ?? "",
           city: l.city,
@@ -102,13 +91,16 @@ export async function handleLeadgen(db: Db, f: Fetch, payload: Payload) {
           unread: true,
           lastMessageAt: at,
           createdAt: at,
+          business,
+          page: la.pageName,
           assigneeId: routeLead(rules, { channel: "facebook", city: l.city }, (m) => active.has(m)),
-          messages: [message],
-        });
-      }
+        };
+      });
+      if (!fresh) continue;
+      heard.add(la._id);
       stored++;
     }
   }
-  if (stored) await integrations.updateOne({ _id: "leadads" }, { $set: { lastEventAt: new Date().toISOString() } });
+  if (heard.size) await integrations.updateMany({ _id: { $in: [...heard] } }, { $set: { lastEventAt: new Date().toISOString() } });
   return { stored };
 }

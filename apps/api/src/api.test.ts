@@ -34,6 +34,8 @@ const fakeInstagram: typeof fetch = async (input, init) => {
   // Meta Lead Ads: the Page, its lead subscription, and one lead's answers.
   if (url.startsWith("https://graph.facebook.com/v23.0/1234567890123?")) return ok({ id: "1234567890123", name: "The Oyster Studios", access_token: "PAGE-SECRET-TOKEN" });
   if (url.startsWith("https://graph.facebook.com/v23.0/1234567890123/subscribed_apps")) return ok({ success: true });
+  if (url.startsWith("https://graph.facebook.com/v23.0/5550001112223?")) return ok({ id: "5550001112223", name: "Pinnacle", access_token: "PIN-PAGE-TOKEN" });
+  if (url.startsWith("https://graph.facebook.com/v23.0/5550001112223/subscribed_apps")) return ok({ success: true });
   if (url.startsWith("https://graph.facebook.com/v23.0/LEAD")) return ok({ id: "LEAD1", created_time: "2026-11-22T10:00:00+0000", campaign_name: "Wedding season", field_data: [{ name: "full_name", values: ["Ananya Rao"] }, { name: "email", values: ["Ananya@Example.com"] }, { name: "phone_number", values: ["+919800011122"] }, { name: "city", values: ["Mysuru"] }, { name: "wedding_date", values: ["Feb 2027"] }] });
   // Razorpay and WhatsApp Cloud API stand-ins: record the request bodies too.
   if (url === "https://api.razorpay.com/v1/payment_links") {
@@ -750,7 +752,7 @@ describe("api", () => {
     expect((await call("POST", "/integrations/leadads/connect", { pageId: "1234567890123", token: `EA${"x".repeat(60)}` })).json()).toEqual({ connected: true, pageName: "The Oyster Studios" });
     expect(igCalls).toContain("POST https://graph.facebook.com/v23.0/1234567890123/subscribed_apps");
     const status = (await call("GET", "/integrations")).json();
-    expect(status.leadads).toMatchObject({ connected: true, pageName: "The Oyster Studios" });
+    expect(status.leadads).toMatchObject({ connected: true, pages: [{ business: "photography", pageName: "The Oyster Studios" }] });
     expect(JSON.stringify(status)).not.toContain("PAGE-SECRET-TOKEN");
 
     const post = (body: object, secret = metaSecret) => {
@@ -763,12 +765,24 @@ describe("api", () => {
     expect((await post(lead("LEAD1"))).json()).toEqual({ stored: 0 }); // Meta sends twice: stored once
     expect((await post(lead("LEAD9", "999"))).json()).toEqual({ stored: 0 }); // another Page
     const conv = (await call("GET", "/conversations")).json().find((c: { channel: string }) => c.channel === "facebook");
-    expect(conv).toMatchObject({ name: "Ananya Rao", handle: "+919800011122", city: "Mysuru", unread: true });
+    expect(conv).toMatchObject({ name: "Ananya Rao", handle: "+919800011122", city: "Mysuru", unread: true, business: "photography", page: "The Oyster Studios" });
     expect(conv.messages[0].body).toContain("Wedding date: Feb 2027");
     expect(conv.messages[0].body).toContain("campaign Wedding season");
     // The same person filling a form again joins their conversation.
     expect((await post(lead("LEAD2"))).json()).toEqual({ stored: 1 });
     expect((await call("GET", "/conversations")).json().filter((c: { channel: string }) => c.channel === "facebook")).toHaveLength(1);
+
+    // Pinnacle's own Page: its leads are Marketing's, a separate lead even for the same person.
+    const token = `EA${"x".repeat(60)}`;
+    expect((await call("POST", "/integrations/leadads/connect", { pageId: "1234567890123", token, business: "marketing" })).json().error).toContain("already connected for the other business");
+    expect((await call("POST", "/integrations/leadads/connect", { pageId: "5550001112223", token, business: "marketing" })).json()).toEqual({ connected: true, pageName: "Pinnacle" });
+    expect((await call("GET", "/integrations")).json().leadads.pages.map((p: { business: string; pageName: string }) => `${p.business} ${p.pageName}`).sort()).toEqual(["marketing Pinnacle", "photography The Oyster Studios"]);
+    expect((await post(lead("LEAD3", "5550001112223"))).json()).toEqual({ stored: 1 });
+    const fb = (await call("GET", "/conversations")).json().filter((c: { channel: string }) => c.channel === "facebook");
+    expect(fb.map((c: { business: string; page: string }) => `${c.business} ${c.page}`).sort()).toEqual(["marketing Pinnacle", "photography The Oyster Studios"]);
+    expect((await call("POST", "/integrations/leadads/disconnect", { business: "marketing" })).json()).toEqual({ connected: false });
+    expect((await post(lead("LEAD4", "5550001112223"))).json()).toEqual({ stored: 0 });
+    expect((await post(lead("LEAD5"))).json()).toEqual({ stored: 1 }); // the Oyster Studios Page still works
     expect((await call("POST", "/integrations/leadads/disconnect")).json()).toEqual({ connected: false });
     await deps.db.collection("conversations").deleteMany({ channel: "facebook" }); // keep later alert counts clean
   });

@@ -380,7 +380,7 @@ export function IntegrationsRoute() {
               {expanded && kind === "google" && (isAdmin ? <GoogleSetup state={setup} status={status} onChanged={() => void refresh()} /> : <GoogleAccounts status={status} onChanged={() => void refresh()} />)}
               {expanded && kind === "meta" && <MetaSetup state={setup} accounts={status?.instagram.accounts ?? []} onChanged={() => void refresh()} />}
               {expanded && kind === "whatsapp" && <WhatsAppSetup state={setup} connected={c.connected} />}
-              {expanded && kind === "leadads" && <LeadAdsSetup state={setup} connected={c.connected} pageName={status?.leadads?.pageName} onChanged={() => void refresh()} />}
+              {expanded && kind === "leadads" && <LeadAdsSetup state={setup} pages={status?.leadads?.pages ?? []} onChanged={() => void refresh()} />}
               {c.channel === "web" && (
                 <div className="mt-3 flex flex-col gap-2 rounded-card bg-sunken p-3">
                   <p className="t-meta m-0 text-ink-2">Your enquiry form lives at the address below — point the website's “Contact” or “Enquire” button to it, or embed it with the code. Each enquiry arrives in Inbox as a routed lead. Add <code>?business=marketing</code> to open on the marketing form.</p>

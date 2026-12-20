@@ -3,7 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BUSINESSES, BUSINESS_LABEL, fmtAgo, type Business } from "@pinnacle/shared";
 import { useCrm, useMe } from "../../data/store";
-import type { InstagramAccountStatus, IntegrationStatus } from "../../data/sync";
+import type { InstagramAccountStatus, IntegrationStatus, LeadAdsPageStatus } from "../../data/sync";
 import { BusinessIcon } from "../../components/business-icon";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
@@ -257,6 +257,7 @@ const leadAdsSteps = (site: string, verifyToken: string): Step[] => [
   { id: "l-leads-access", title: "Give the CRM app access to the Page's leads", body: <>business.facebook.com → Settings → Integrations → <strong>Leads access</strong> → choose the studio's Page → CRMs → Assign CRMs → <em>The Oyster Studios CRM</em>. Without this, Meta tells the CRM a lead arrived but won't show its answers.</> },
   { id: "l-token", title: "Create the Page token", body: <>Settings → Users → System users → <em>CRM</em> (the same one as WhatsApp, or add one, role Admin). Assign assets: the studio's <strong>Facebook Page</strong> (full control) and the app. Generate new token → that app → expiry <strong>Never</strong> → tick <strong>leads_retrieval</strong>, <strong>pages_manage_metadata</strong>, <strong>pages_manage_ads</strong>, <strong>pages_read_engagement</strong> and <strong>pages_show_list</strong>. Copy it (starts EA, shown once) and paste it below.</> },
   { id: "l-page-id", title: "Find the Page ID", body: <>Settings → Accounts → Pages → the studio's Page: the <strong>ID</strong> under its name (a long number). Paste it below, then click <strong>Connect</strong>.</> },
+  { id: "l-marketing", title: "Connect Pinnacle's Page (Marketing)", body: <>Pinnacle's Facebook Page needs to be in the same business portfolio (Settings → Accounts → Pages → Add). Then repeat for it: <strong>Leads access</strong> → assign the CRM app, assign the Page to the same system user (or generate a token that includes it), and paste its Page ID and token in the <strong>Marketing Agency</strong> row below. Its ad leads arrive as Marketing leads.</> },
   { id: "l-test", title: "Send a test lead", body: <>developers.facebook.com/tools/lead-ads-testing → choose the Page and a form → <strong>Create lead</strong>. It appears in Inbox within about 30 seconds as a Lead Ads lead, with every answer from the form. Delete the test lead in Meta afterwards.</> },
 ];
 
@@ -502,6 +503,52 @@ export function WhatsAppSetup({ state, connected }: { state: SetupState; connect
   );
 }
 
+/** Connect (or replace) one business's Facebook Page for Lead Ads. */
+function LeadAdsPage({ business, page, ready, onChanged }: { business: Business; page?: LeadAdsPageStatus; ready: boolean; onChanged: () => void }) {
+  const [pageId, setPageId] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="flex flex-col gap-3 border-b border-line p-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          const r = await api<{ pageName: string }>("/integrations/leadads/connect", { method: "POST", body: { pageId: pageId.trim(), token: token.trim(), business } });
+          toast(`Connected ${r.pageName} — its ad leads will arrive in Inbox as ${BUSINESS_LABEL[business]} leads`);
+          setToken("");
+          onChanged();
+        } catch (err) {
+          toast(`Couldn't connect — ${(err as Error).message}`);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <BusinessIcon business={business} size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="t-dense m-0 font-medium">{BUSINESS_LABEL[business]}</p>
+          <p className="t-meta m-0 text-ink-3">{page ? `${page.pageName} Page · paste a new token and connect again to replace it` : ready ? "Paste this business's Page ID and token, then connect." : "Save the Meta App secret above first."}</p>
+        </div>
+        {page && (
+          <Button type="button" variant="ghost" size="sm" disabled={IS_DEMO} onClick={async () => {
+            if (!(await confirmDialog({ title: `Disconnect ${page.pageName}?`, body: `New ${BUSINESS_LABEL[business]} leads from its ad forms stop arriving. Leads already in Inbox stay.`, confirm: "Disconnect" }))) return;
+            await api("/integrations/leadads/disconnect", { method: "POST", body: { business } }).catch((err: Error) => toast(err.message));
+            onChanged();
+          }}>Disconnect</Button>
+        )}
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[200px_minmax(0,1fr)_auto]">
+        <Input aria-label={`${BUSINESS_LABEL[business]} Page ID`} placeholder="Page ID (a long number)" value={pageId} onChange={(e) => setPageId(e.target.value)} className="font-mono" />
+        <Input aria-label={`${BUSINESS_LABEL[business]} Page token`} type="password" autoComplete="off" placeholder="Token, starts with EA…" value={token} onChange={(e) => setToken(e.target.value)} className="font-mono" />
+        <Button type="submit" variant="ink" disabled={!ready || busy || IS_DEMO || !pageId.trim() || !token.trim()}>{busy ? "Connecting…" : page ? "Reconnect" : "Connect"}</Button>
+      </div>
+    </form>
+  );
+}
+
 /** Razorpay keys and paid-link webhook setup. */
 export function RazorpaySetup({ state, ready, webhook }: { state: SetupState; ready: boolean; webhook: boolean }) {
   const site = window.location.origin;
@@ -535,48 +582,18 @@ export function RazorpaySetup({ state, ready, webhook }: { state: SetupState; re
 }
 
 /** Meta Lead Ads: steps, the app secret, and connecting the studio's Facebook Page. */
-export function LeadAdsSetup({ state, connected, pageName, onChanged }: { state: SetupState; connected: boolean; pageName?: string; onChanged: () => void }) {
+export function LeadAdsSetup({ state, pages, onChanged }: { state: SetupState; pages: LeadAdsPageStatus[]; onChanged: () => void }) {
   const site = window.location.origin;
-  const [pageId, setPageId] = useState("");
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
   const ready = !!state.keys?.metaAppSecretSaved;
   return (
     <div className="mt-4">
       <p className="t-meta m-0 mb-3 text-ink-3">For your Meta Business admin · about 30 minutes, once Instagram's app exists. Every form someone fills in from an ad arrives in Inbox as a lead with all their answers. Paste the token only here — never send it to anyone.</p>
       <Steps steps={leadAdsSteps(site, state.keys?.webhookVerifyToken ?? "")} done={state.done} toggle={state.toggle} />
       <KeysForm keys={state.keys} onSaved={state.setKeys} fields={[{ key: "metaAppSecret", label: "Meta App secret (checks leads really come from Meta)", secret: true, placeholder: "From App settings → Basic" }]} />
-      <form
-        className="mt-4 flex flex-col gap-3 rounded-panel border border-line p-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            const r = await api<{ pageName: string }>("/integrations/leadads/connect", { method: "POST", body: { pageId: pageId.trim(), token: token.trim() } });
-            toast(`Connected ${r.pageName} — new Lead Ads leads will appear in Inbox`);
-            setToken("");
-            onChanged();
-          } catch (err) {
-            toast(`Couldn't connect — ${(err as Error).message}`);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <p className="t-dense m-0 text-ink-2">{connected ? `Connected to ${pageName}. Paste a new token and connect again to replace it.` : ready ? "Paste the Page ID and the token, then connect." : "Save the Meta App secret above first."}</p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[200px_minmax(0,1fr)_auto]">
-          <Input aria-label="Page ID" placeholder="Page ID (a long number)" value={pageId} onChange={(e) => setPageId(e.target.value)} className="font-mono" />
-          <Input aria-label="Page token" type="password" autoComplete="off" placeholder="Token, starts with EA…" value={token} onChange={(e) => setToken(e.target.value)} className="font-mono" />
-          <Button type="submit" variant="ink" disabled={!ready || busy || IS_DEMO || !pageId.trim() || !token.trim()}>{busy ? "Connecting…" : connected ? "Reconnect" : "Connect"}</Button>
-        </div>
-        {connected && (
-          <Button type="button" variant="ghost" size="sm" className="self-start" onClick={async () => {
-            if (!(await confirmDialog({ title: "Disconnect Lead Ads?", body: "New leads from your Facebook and Instagram forms stop arriving. Leads already in Inbox stay.", confirm: "Disconnect" }))) return;
-            await api("/integrations/leadads/disconnect", { method: "POST" }).catch((err: Error) => toast(err.message));
-            onChanged();
-          }}>Disconnect</Button>
-        )}
-      </form>
+      {/* One Page per business: its ad leads become that business's leads. */}
+      <div className="mt-4 rounded-panel border border-line">
+        {BUSINESSES.map((b) => <LeadAdsPage key={b} business={b} page={pages.find((p) => p.business === b)} ready={ready} onChanged={onChanged} />)}
+      </div>
       <Troubleshooting
         items={[
           ["“Meta said: … permission”", "The token is missing a tick: generate it again with all five permissions, and assign the Page to the system user."],

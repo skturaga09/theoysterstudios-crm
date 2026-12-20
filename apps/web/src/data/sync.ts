@@ -5,6 +5,7 @@ import type { ChannelStatus } from "./seed";
 import type { Workspace } from "@pinnacle/shared/schemas";
 import type { Activity, Company, Contact, Conversation, CreditNote, Deal, Expense, Invoice, Member, Project, Quote, Task } from "./types";
 
+export type LeadAdsPageStatus = { business: Business; pageName: string; connectedAt?: string; lastEventAt?: string };
 export type InstagramAccountStatus = { business: Business; username: string; lastEventAt?: string; tokenExpiresAt?: string; connectedAt?: string; refreshError?: string };
 export type GoogleAccountStatus = { email: string; connectedBy: string; connectedAt: string; lastSyncAt?: string; error?: string };
 export type IntegrationStatus = {
@@ -13,7 +14,8 @@ export type IntegrationStatus = {
   razorpay: { ready: boolean; webhook: boolean };
   /** `marketing` = Pinnacle's own number is saved too. */
   whatsapp: { connected: boolean; marketing?: boolean; lastEventAt?: string };
-  leadads?: { connected: boolean; pageName?: string; connectedAt?: string; lastEventAt?: string };
+  /** One Facebook Page per business. */
+  leadads?: { connected: boolean; pages: LeadAdsPageStatus[] };
   /** `ready` = an admin has saved the Google keys, so people can connect their accounts. */
   google: { ready: boolean; accounts: GoogleAccountStatus[] };
 };
@@ -49,15 +51,17 @@ export function channelsFrom(s: IntegrationStatus): ChannelStatus[] {
           : undefined,
     });
   }
-  if (s.leadads?.connected) {
+  const pages = s.leadads?.pages ?? [];
+  if (pages.length) {
+    const latest = pages.map((p) => p.lastEventAt).filter(Boolean).sort().at(-1);
     out.push({
       channel: "facebook",
       label: "Lead Ads",
       status: "ok",
-      lastEventMin: minsAgo(s.leadads.lastEventAt ?? s.leadads.connectedAt),
-      waiting: !s.leadads.lastEventAt,
-      account: `${s.leadads.pageName} (Page)`,
-      note: s.leadads.lastEventAt ? undefined : "No leads have arrived yet. Check the Page webhook (leadgen field), Leads access for the CRM app, and send one with Meta's Lead Ads Testing Tool.",
+      lastEventMin: minsAgo(latest ?? pages.map((p) => p.connectedAt).sort().at(-1)),
+      waiting: !latest,
+      account: pages.map((p) => `${p.pageName} (${BUSINESS_SHORT[p.business]})`).join(" · "),
+      note: latest ? undefined : "No leads have arrived yet. Check the Page webhook (leadgen field), Leads access for the CRM app, and send one with Meta's Lead Ads Testing Tool.",
     });
   }
   if (s.whatsapp.connected) {

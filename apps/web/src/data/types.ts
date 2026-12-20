@@ -145,6 +145,8 @@ export type Conversation = {
   business?: Business;
   /** Instagram: which of the studio's accounts it came in on (replies go out from it). */
   igAccount?: { id: string; username: string };
+  /** Lead Ads: which business's Facebook Page the form was on. */
+  page?: string;
   id: ID;
   /** Their profile picture (Instagram), kept by the CRM; becomes the client card photo on conversion. */
   photo?: string;

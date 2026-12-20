@@ -60,7 +60,7 @@ import { feedFor, toIcs } from "./calendar";
 import { portalView, type PortalLink } from "./portal";
 import { deletePhoto, fromDataUrl, savePhoto, type Photo } from "./photos";
 import { deleteStaffFiles, readStaffFile, saveStaffFile, type StaffFile } from "./staff";
-import { connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
+import { LEADADS_DOC, connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
 import { createCreditNote, createInvoice, financialYear, nextNumber } from "./invoices";
 import { createDriveFolder, shareWithDomain, exchangeGoogleCode, googleAccessToken, googleAuthorizeUrl, revokeGoogle, scheduleMeet, syncGoogle, type CalendarEvent, type GoogleAccount } from "./google";
 import { IG_DOC, sendInstagram, authorizeUrl, exchangeCode, handleWebhook, newVerifyToken, subscribeMessages, validSignature, type Fetch, type InstagramIntegration, type SetupKeys } from "./instagram";
@@ -296,8 +296,8 @@ export function buildApp({
       },
       razorpay: { ready: !!keys.razorpayKeyId && !!keys.razorpayKeySecret, webhook: !!keys.razorpayWebhookSecret },
       leadads: await (async () => {
-        const la = await db.collection<LeadAdsIntegration>("integrations").findOne({ _id: "leadads" });
-        return la ? { connected: true, pageName: la.pageName, connectedAt: la.connectedAt, lastEventAt: la.lastEventAt } : { connected: false };
+        const pages = await db.collection<LeadAdsIntegration>("integrations").find({ _id: { $in: Object.values(LEADADS_DOC) } }).toArray();
+        return { connected: pages.length > 0, pages: pages.map((p) => ({ business: p.business ?? "photography", pageName: p.pageName, connectedAt: p.connectedAt, lastEventAt: p.lastEventAt })) };
       })(),
       whatsapp: { connected: !!keys.whatsappPhoneNumberId && !!keys.whatsappToken, marketing: !!keys.whatsappMarketingPhoneNumberId && !!keys.whatsappToken, lastEventAt: (await db.collection<Doc>("integrations").findOne({ _id: "whatsapp" }))?.lastEventAt as string | undefined },
       google: { ready: !!(keys as { googleClientId?: string }).googleClientId && !!(keys as { googleClientSecret?: string }).googleClientSecret, accounts: accounts.map(({ _id: _, ...a }) => a) },
@@ -483,18 +483,24 @@ export function buildApp({
 
   /* ---------- Meta Lead Ads (the studio's own Meta app and Facebook Page) ---------- */
   app.post("/integrations/leadads/connect", { preHandler: adminOnly }, async (req, reply) => {
-    const { pageId, token } = z.object({ pageId: z.string().trim().regex(/^\d{5,25}$/, "The Page ID is a long number"), token: z.string().trim().regex(/^EA[A-Za-z0-9]{40,}$/, "A Meta access token starts with EA") }).parse(req.body);
+    const { pageId, token, business } = z
+      .object({ pageId: z.string().trim().regex(/^\d{5,25}$/, "The Page ID is a long number"), token: z.string().trim().regex(/^EA[A-Za-z0-9]{40,}$/, "A Meta access token starts with EA"), business: BusinessSchema.default("photography") })
+      .parse(req.body);
     if (!(await getKeys()).metaAppSecret) return reply.code(409).send({ error: "Save the Meta App secret first (it checks that leads really come from Meta)" });
     try {
+      const pagesCol = db.collection<LeadAdsIntegration>("integrations");
+      const other = await pagesCol.findOne({ _id: { $in: Object.values(LEADADS_DOC).filter((d) => d !== LEADADS_DOC[business]) }, pageId });
+      if (other) return reply.code(409).send({ error: `That Page (${other.pageName}) is already connected for the other business` });
       const page = await connectPage(f, pageId, token);
-      await db.collection<LeadAdsIntegration>("integrations").replaceOne({ _id: "leadads" }, { ...page, connectedAt: now(), connectedBy: req.member._id }, { upsert: true });
+      await pagesCol.replaceOne({ _id: LEADADS_DOC[business] }, { ...page, business, connectedAt: now(), connectedBy: req.member._id }, { upsert: true });
       return { connected: true, pageName: page.pageName };
     } catch (e) {
       return reply.code(422).send({ error: `Meta said: ${(e as Error).message}` });
     }
   });
-  app.post("/integrations/leadads/disconnect", { preHandler: adminOnly }, async () => {
-    await db.collection("integrations").deleteOne({ _id: "leadads" } as never);
+  app.post("/integrations/leadads/disconnect", { preHandler: adminOnly }, async (req) => {
+    const business = BusinessSchema.default("photography").parse((req.body as { business?: unknown } | undefined)?.business);
+    await db.collection("integrations").deleteOne({ _id: LEADADS_DOC[business] } as never);
     return { connected: false };
   });
   /** Meta checks the address once, then posts each new lead's id, signed with the app secret. */
