@@ -80,8 +80,12 @@ export const CreateCompanySchema = z.object({
       services: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
       startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       renewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      /** Before GST. */
       retainerPaise: z.number().int().nonnegative().optional(),
+      /** Superseded by the status of their invoices; kept so older records still load. */
       paymentStatus: z.enum(PAYMENT_STATUSES).default("pending"),
+      /** On renewalDate (the next billing day) a draft invoice is made for the retainer, and the date moves on. */
+      autoInvoice: z.boolean().optional(),
     })
     .optional(),
   /** The content table's own columns for this client, and the order of every column (built-in keys and ids). */

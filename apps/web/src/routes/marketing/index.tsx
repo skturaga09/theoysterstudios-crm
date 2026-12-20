@@ -9,13 +9,12 @@ import {
   invoiceTotals,
   istDay,
   parseRupees,
-  PAYMENT_STATUS_LABEL,
-  PAYMENT_STATUSES,
   TASK_STATUS_LABEL,
+  addDays,
+  nextBillingDay,
   type AccountStatus,
-  type PaymentStatus,
 } from "@pinnacle/shared";
-import { Avatar, Button, cn, Input, Pill, Segmented, Select, Textarea, toast, type PillTone } from "@pinnacle/ui";
+import { Avatar, Button, Checkbox, cn, Input, Pill, Segmented, Select, Textarea, toast, type PillTone } from "@pinnacle/ui";
 import { ArrowLeft, ChevronRight, ExternalLink, FolderOpen, Link2, Mail, Megaphone, Phone, Plus, Search } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
@@ -26,7 +25,7 @@ import { ClientPhoto } from "../../components/client-photo";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { useContentItems, type ContentItem } from "../../data/content";
-import { invoiceStatus, isMarketingClient, isMarketingLead } from "../../data/derive";
+import { invoiceStatus, isMarketingClient, isMarketingLead, retainerStatus } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import { ServiceCosts } from "../records/client";
@@ -40,7 +39,6 @@ import { ScheduleMeet } from "../../components/schedule-meet";
 import { ClientName } from "../../components/client-name";
 
 const STATUS_TONE: Record<AccountStatus, PillTone> = { active: "ok", onboarding: "warn", on_hold: "risk" };
-const PAY_TONE: Record<PaymentStatus, PillTone> = { paid: "ok", pending: "warn", overdue: "risk" };
 const IN_PRODUCTION = new Set(["planning", "shooting", "editing"]);
 const TO_PUBLISH = new Set(["approval", "ready"]);
 
@@ -168,7 +166,7 @@ export function MarketingClientsRoute() {
                           {w.production.length > 0 && <Pill tone="mute">{w.production.length} in production</Pill>}
                           {w.toPublish.length > 0 && <Pill tone="new">{w.toPublish.length} to publish</Pill>}
                           {w.late > 0 && <Pill tone="risk">{w.late} late</Pill>}
-                          {c.subscription?.paymentStatus === "overdue" && <Pill tone="risk">Payment overdue</Pill>}
+                          {c.subscription && <RetainerPill companyId={c.id} only="Overdue" />}
                         </span>
                       </span>
                       <ChevronRight size={16} strokeWidth={1.5} className="shrink-0 text-ink-3" />
@@ -380,8 +378,8 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
             <p className="m-0 flex flex-wrap items-center gap-2 fs-12.5">
               <b className="font-medium">{c.subscription.plan === "quarterly" ? "Quarterly" : "Monthly"}</b>
               {c.subscription.retainerPaise ? <span className="font-mono">{formatFull(c.subscription.retainerPaise)}</span> : null}
-              {c.subscription.renewalDate && <span className="text-ink-3">· renews {fmtDate(c.subscription.renewalDate)}</span>}
-              <Pill tone={PAY_TONE[c.subscription.paymentStatus]}>{PAYMENT_STATUS_LABEL[c.subscription.paymentStatus]}</Pill>
+              {c.subscription.renewalDate && <span className="text-ink-3">· {c.subscription.autoInvoice ? "next invoice" : "renews"} {fmtDate(c.subscription.renewalDate)}</span>}
+              <RetainerPill companyId={c.id} />
             </p>
           </Card>
         )}
@@ -459,15 +457,24 @@ function TaskList({ c, tasks }: { c: Company; tasks: ReturnType<ReturnType<typeo
   );
 }
 
-/** Adds months to a day, for "renews in a month / a quarter". */
-const plusMonths = (day: string, n: number) => {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + n);
-  return d.toISOString().slice(0, 10);
+/** The first billing day from today on: the start itself, or the next month/quarter after it. */
+const firstBill = (start: string, plan: "monthly" | "quarterly") => {
+  const today = istDay(new Date().toISOString());
+  return start >= today ? start : nextBillingDay(addDays(today, -1), plan, start);
 };
 
+/** Paid / Payment due / Overdue / Not billed yet, from the client's invoices. `only` shows it just in that state. */
+function RetainerPill({ companyId, only }: { companyId: string; only?: string }) {
+  const invoices = useCrm((s) => s.invoices);
+  const st = retainerStatus(companyId, invoices);
+  if (only && st.label !== only) return null;
+  return <Pill tone={st.tone}>{only === "Overdue" ? "Payment overdue" : st.label}</Pill>;
+}
+
 function Subscription({ c, canRun }: { c: Company; canRun: boolean }) {
-  const invoices = useCrm((s) => s.invoices).filter((i) => i.companyId === c.id && i.sent && !i.cancelled);
+  const all = useCrm((s) => s.invoices);
+  const invoices = all.filter((i) => i.companyId === c.id && i.sent && !i.cancelled);
+  const status = retainerStatus(c.id, all);
   const sub = c.subscription;
   const [draft, setDraft] = useState({
     plan: sub?.plan ?? ("monthly" as "monthly" | "quarterly"),
@@ -475,7 +482,7 @@ function Subscription({ c, canRun }: { c: Company; canRun: boolean }) {
     startDate: sub?.startDate ?? "",
     renewalDate: sub?.renewalDate ?? "",
     retainer: sub?.retainerPaise ? String(sub.retainerPaise / 100) : "",
-    paymentStatus: sub?.paymentStatus ?? ("pending" as PaymentStatus),
+    autoInvoice: sub ? !!sub.autoInvoice : true,
   });
   const put = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
   const due = invoices.reduce((a, i) => a + invoiceTotals(i).due, 0);
@@ -497,43 +504,54 @@ function Subscription({ c, canRun }: { c: Company; canRun: boolean }) {
               ...(draft.startDate && { startDate: draft.startDate }),
               ...(draft.renewalDate && { renewalDate: draft.renewalDate }),
               ...(retainerPaise !== undefined && { retainerPaise }),
-              paymentStatus: draft.paymentStatus,
+              paymentStatus: sub?.paymentStatus ?? "pending",
+              autoInvoice: draft.autoInvoice,
             },
           });
-          toast("Subscription saved");
+          toast(draft.autoInvoice && draft.renewalDate && retainerPaise ? `Saved. A draft invoice will be made on ${fmtDate(draft.renewalDate)}.` : "Subscription saved");
         }}
       >
         <fieldset disabled={!canRun} className="m-0 flex flex-col gap-4 border-0 p-0">
           <label className={field}><span className={lab}>Plan</span>
-            <Segmented label="Plan" value={draft.plan} onChange={(plan) => put({ plan, ...(draft.startDate && !draft.renewalDate && { renewalDate: plusMonths(draft.startDate, plan === "quarterly" ? 3 : 1) }) })} options={[{ value: "monthly", label: "Monthly" }, { value: "quarterly", label: "Quarterly" }]} className="self-start" />
+            <Segmented label="Plan" value={draft.plan} onChange={(plan) => put({ plan, ...(draft.startDate && !draft.renewalDate && { renewalDate: firstBill(draft.startDate, plan) }) })} options={[{ value: "monthly", label: "Monthly" }, { value: "quarterly", label: "Quarterly" }]} className="self-start" />
           </label>
           <label className={field}><span className={lab}>Services included (separate with commas)</span>
             <Input value={draft.services} onChange={(e) => put({ services: e.target.value })} placeholder="8 reels, 4 carousels, Meta ads, monthly report" />
           </label>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label className={field}><span className={lab}>Start date</span>
-              <Input type="date" value={draft.startDate} onChange={(e) => put({ startDate: e.target.value, ...(e.target.value && !draft.renewalDate && { renewalDate: plusMonths(e.target.value, draft.plan === "quarterly" ? 3 : 1) }) })} />
+              <Input type="date" value={draft.startDate} onChange={(e) => put({ startDate: e.target.value, ...(e.target.value && !draft.renewalDate && { renewalDate: firstBill(e.target.value, draft.plan) }) })} />
             </label>
-            <label className={field}><span className={lab}>Renewal date</span>
+            <label className={field}><span className={lab}>Next invoice on</span>
               <Input type="date" value={draft.renewalDate} onChange={(e) => put({ renewalDate: e.target.value })} />
             </label>
-            <label className={field}><span className={lab}>{draft.plan === "quarterly" ? "Retainer per quarter" : "Monthly retainer"}</span>
+            <label className={field}><span className={lab}>{draft.plan === "quarterly" ? "Retainer per quarter" : "Monthly retainer"} (before GST)</span>
               <AmountInput value={draft.retainer} onValue={(retainer) => put({ retainer })} placeholder="60,000" />
             </label>
           </div>
-          <label className={field}><span className={lab}>Payment status</span>
-            <Segmented label="Payment status" value={draft.paymentStatus} onChange={(paymentStatus) => put({ paymentStatus })} options={PAYMENT_STATUSES.map((p) => ({ value: p, label: PAYMENT_STATUS_LABEL[p] }))} className="self-start" />
-          </label>
+          <div className="flex items-start gap-2.5">
+            <Checkbox checked={draft.autoInvoice} onCheckedChange={(autoInvoice) => put({ autoInvoice })} label="Make a draft invoice each period" />
+            <span className="fs-12.5 leading-tight">
+              Make a draft invoice each {draft.plan === "quarterly" ? "quarter" : "month"}
+              <span className="mt-0.5 block t-meta text-ink-3">On the next invoice date the CRM drafts a GST invoice for the retainer and lets admins and Finance know. Nothing goes to the client until someone sends it.</span>
+            </span>
+          </div>
           {canRun && <Button type="submit" variant="ink" className="self-start">Save subscription</Button>}
         </fieldset>
       </form>
 
       <section className={cn(tile, "flex flex-col gap-3")}>
-        <h2 className="t-eyebrow m-0 text-ink-3">From their invoices</h2>
+        <h2 className="t-eyebrow m-0 text-ink-3">Payments</h2>
+        <p className="m-0 flex flex-wrap items-center gap-2 fs-12.5">
+          <Pill tone={status.tone}>{status.label}</Pill>
+          {status.last && <span className="text-ink-3">latest sent invoice {status.last.number}</span>}
+        </p>
+        {status.drafts.length > 0 && <p className="t-meta m-0 text-warn">{status.drafts.length === 1 ? `Draft ${status.drafts[0]!.number} is` : `${status.drafts.length} drafts are`} waiting to be checked and sent.</p>}
         <p className="m-0 font-serif fs-30 leading-none tnum">{formatCompact(due)}</p>
         <p className="t-meta m-0 text-ink-3">still to collect, across {invoices.length} sent {invoices.length === 1 ? "invoice" : "invoices"}</p>
-        {overdue.length > 0 && <p className="t-meta m-0 text-risk">{overdue.length} overdue — set the payment status to Overdue</p>}
-        {draft.renewalDate && draft.renewalDate <= plusMonths(istDay(new Date().toISOString()), 0).slice(0, 10) && <p className="t-meta m-0 text-warn">The renewal date has passed: renew or update it.</p>}
+        {overdue.length > 0 && <p className="t-meta m-0 text-risk">{overdue.length} overdue {overdue.length === 1 ? "invoice" : "invoices"}: {overdue.map((i) => i.number).join(", ")}</p>}
+        {sub?.autoInvoice && sub.renewalDate && sub.renewalDate < addDays(istDay(new Date().toISOString()), -7) && <p className="t-meta m-0 text-warn">The next invoice date has passed, so no draft will be made: set a new date.</p>}
+        <p className="t-meta m-0 text-ink-3">Record payments on the invoice (or they're marked paid automatically when the client pays by the Razorpay link).</p>
         <Link to="/invoices" className="t-meta text-ink-3 hover:text-ink">Invoices →</Link>
       </section>
     </div>

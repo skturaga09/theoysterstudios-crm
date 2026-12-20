@@ -39,7 +39,7 @@ export type Company = {
   category?: string;
   accountStatus?: AccountStatus;
   brandAssetsUrl?: string;
-  subscription?: { plan: "monthly" | "quarterly"; services: string[]; startDate?: string; renewalDate?: string; retainerPaise?: number; paymentStatus: PaymentStatus };
+  subscription?: { plan: "monthly" | "quarterly"; services: string[]; startDate?: string; renewalDate?: string; retainerPaise?: number; paymentStatus: PaymentStatus; autoInvoice?: boolean };
   contentColumns?: { id: string; label: string }[];
   contentOrder?: string[];
 };
@@ -288,6 +288,8 @@ export type Invoice = {
   number: string;
   dealId?: ID;
   companyId: ID;
+  /** Made by the retainer billing job for the period starting this day. */
+  subscriptionPeriod?: string;
   issuedAt: ISO;
   dueAt: ISO;
   /** intra-state → CGST + SGST; inter-state → IGST */

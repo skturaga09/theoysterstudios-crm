@@ -83,6 +83,23 @@ export const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? o
 
 /** A marketing client: tagged Marketing, or given any marketing-workspace detail. Everyone else is a photography client. */
 export const isMarketingClient = (c: Company) => c.business === "marketing" || !!c.accountStatus || !!c.category || !!c.subscription;
+/**
+ * Where a marketing client's payments stand, from their Marketing invoices: the latest sent one decides
+ * (paid, due, overdue), and drafts waiting to be sent are counted.
+ */
+export function retainerStatus(companyId: string, invoices: Invoice[]) {
+  const mine = invoices.filter((i) => i.companyId === companyId && i.business === "marketing" && !i.cancelled).sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
+  const last = mine.find((i) => i.sent);
+  const drafts = mine.filter((i) => !i.sent);
+  const st = last && invoiceStatus(last);
+  const [label, tone] =
+    !last ? (["Not billed yet", "mute"] as const)
+    : st === "paid" || st === "credited" ? (["Paid", "ok"] as const)
+    : st === "overdue" ? (["Overdue", "risk"] as const)
+    : (["Payment due", "warn"] as const);
+  return { label, tone, last, drafts };
+}
+
 /** A marketing lead turned into a deal from Inbox isn't a client yet: it stays in the Pipeline until won (or set up by hand). */
 export const isMarketingLead = (c: Company, deals: Deal[]) => !c.clientSince && !c.accountStatus && !c.category && !c.subscription && deals.some((d) => d.companyId === c.id);
 /** Who the Marketing clients board lists. */

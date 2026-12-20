@@ -536,6 +536,7 @@ const EVENTS = [
   ["won", "Booking confirmed", "A lead is moved to the confirmed stage"],
   ["accepted", "Quotation accepted", "The accepted quote confirms the booking"],
   ["late", "Reply overdue", "A new lead has waited beyond the reply target"],
+  ["billing", "Retainer invoice ready", "A Marketing client's draft invoice for the new month or quarter is ready to check and send"],
   ["summary", "Daily work summary", "Tasks, follow-ups, payments, approvals, deadlines and upcoming weddings"],
 ] as const satisfies readonly (readonly [NotificationKind, string, string])[];
 export function NotificationsRoute() {

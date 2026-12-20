@@ -7,6 +7,7 @@ import { buildApp } from "./app";
 import { leadAlerts, morningSummary } from "./notifications";
 import { ensureAdmin, type Verify } from "./auth";
 import { syncGoogle } from "./google";
+import { billSubscriptions } from "./subscriptions";
 import { refreshToken } from "./instagram";
 import { connect } from "./db";
 import { financialYear } from "./invoices";
@@ -1141,6 +1142,29 @@ describe("api", () => {
     expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${PIN}/messages`);
     expect((await call("POST", `/deals/${d.id}/schedule/m1/remind`)).json()).toEqual({ ok: true }); // the wedding still from Photography's
     expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${keys.whatsappPhoneNumberId}/messages`);
+  });
+
+  it("drafts a Marketing retainer's invoice on its billing day, once, and moves the date on", async () => {
+    const sub = { plan: "monthly", services: ["8 reels", "4 posts"], startDate: "2027-01-31", renewalDate: "2027-01-31", retainerPaise: 50_000_00, autoInvoice: true };
+    const co = (await call("POST", "/companies", { name: "Retainer Co", ownerId: "sr", business: "marketing", subscription: sub })).json();
+    const stale = (await call("POST", "/companies", { name: "Stale Co", ownerId: "sr", business: "marketing", subscription: { ...sub, startDate: "2026-06-01", renewalDate: "2026-06-01" } })).json();
+    const manual = (await call("POST", "/companies", { name: "Manual Co", ownerId: "sr", business: "marketing", subscription: { ...sub, autoInvoice: false } })).json();
+
+    expect((await billSubscriptions(deps.db, deps.client, "2027-02-02")).made).toHaveLength(1);
+    const mine = async (id: string) => (await call("GET", `/invoices?companyId=${id}`)).json();
+    const [inv] = await mine(co.id);
+    expect(inv).toMatchObject({ subscriptionPeriod: "2027-01-31", business: "marketing", sent: false, kind: "tax", lines: [{ sac: "998361", qty: 1, ratePaise: 50_000_00 }] });
+    expect(inv.lines[0].desc).toContain("8 reels, 4 posts · 31 Jan 2027 – 27 Feb 2027");
+    expect((await call("GET", `/companies/${co.id}`)).json().subscription.renewalDate).toBe("2027-02-28");
+    expect(await mine(stale.id)).toHaveLength(0); // months behind: not backfilled
+    expect((await call("GET", `/companies/${stale.id}`)).json().subscription.renewalDate).toBe("2026-06-01");
+    expect(await mine(manual.id)).toHaveLength(0);
+    expect(await deps.db.collection("notifications").countDocuments({ kind: "billing" })).toBeGreaterThan(0);
+
+    expect((await billSubscriptions(deps.db, deps.client, "2027-02-02")).made).toHaveLength(0); // same day again
+    expect((await billSubscriptions(deps.db, deps.client, "2027-02-28")).made).toHaveLength(1);
+    expect((await mine(co.id)).map((i: { subscriptionPeriod: string }) => i.subscriptionPeriod).sort()).toEqual(["2027-01-31", "2027-02-28"]);
+    expect((await call("GET", `/companies/${co.id}`)).json().subscription.renewalDate).toBe("2027-03-31");
   });
 
   it("edits a client's contact, including clearing their email", async () => {

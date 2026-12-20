@@ -12,3 +12,4 @@ export * from "./analytics";
 export * from "./gstr1";
 export * from "./journey";
 export * from "./embed";
+export * from "./subscription";

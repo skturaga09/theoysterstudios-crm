@@ -12,6 +12,7 @@ import { ensureAdmin, firebaseVerifier } from "./auth";
 import { connect } from "./db";
 import { syncGoogle } from "./google";
 import { refreshToken } from "./instagram";
+import { billSubscriptions } from "./subscriptions";
 import { leadAlerts, morningSummary } from "./notifications";
 
 const MONGODB_URI = defineSecret("MONGODB_URI");
@@ -52,12 +53,13 @@ export const api = onRequest(
   async (req, res) => (await getApp()).routing(req, res),
 );
 
-/** Daily: renew the Instagram access token (valid 60 days) well before it lapses. */
+/** Daily: renew the Instagram access token (valid 60 days) well before it lapses, and draft retainer invoices that are due. */
 export const daily = onSchedule(
   { schedule: "every day 03:00", timeZone: "Asia/Kolkata", region: "asia-south1", secrets: [MONGODB_URI], memory: "256MiB", timeoutSeconds: 120 },
   async () => {
-    const { db }: { db: Db } = await getDb();
+    const { db, client } = await getDb();
     console.log("instagram token:", await refreshToken(db, fetch));
+    console.log("retainer invoices:", await billSubscriptions(db, client));
   },
 );
 
