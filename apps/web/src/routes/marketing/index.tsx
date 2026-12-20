@@ -11,6 +11,7 @@ import {
   parseRupees,
   TASK_STATUS_LABEL,
   addDays,
+  profitAndLoss,
   nextBillingDay,
   type AccountStatus,
 } from "@pinnacle/shared";
@@ -25,6 +26,7 @@ import { ClientPhoto } from "../../components/client-photo";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { useContentItems, type ContentItem } from "../../data/content";
+import { expenseClient } from "../../data/finance";
 import { invoiceStatus, isMarketingClient, isMarketingLead, retainerStatus } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
@@ -366,6 +368,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
       </div>
 
       <div className="flex flex-col gap-4">
+        {seesMoney && <MonthByMonth companyId={c.id} />}
         {seesMoney && <section className={tile}><ServiceCosts companyId={c.id} projects={s.projects.filter((p) => p.companyId === c.id)} /></section>}
         <Card title={`Pending production · ${w.production.length}`} link={toContent}>
           <ContentList items={w.production} empty="Nothing waiting for a shoot or an edit." date="shootDate" />
@@ -462,6 +465,72 @@ const firstBill = (start: string, plan: "monthly" | "quarterly") => {
   const today = istDay(new Date().toISOString());
   return start >= today ? start : nextBillingDay(addDays(today, -1), plan, start);
 };
+
+/**
+ * This client's profit per month, the way Profit & loss counts it: sent invoices before GST (less credit notes)
+ * in the month they're issued, minus expenses by their date. Received is the money that came in that month.
+ */
+function MonthByMonth({ companyId }: { companyId: string }) {
+  const s = useCrm();
+  const invoices = s.invoices.filter((i) => i.companyId === companyId);
+  const ids = new Set(invoices.map((i) => i.id));
+  const expenses = s.expenses.filter((e) => expenseClient(e, s.projects).companyId === companyId);
+  const pnl = profitAndLoss({ invoices, creditNotes: s.creditNotes.filter((c) => ids.has(c.invoiceId)), expenses });
+  const received = new Map<string, number>();
+  for (const i of invoices) if (!i.cancelled) for (const p of i.payments) { const m = istDay(p.at).slice(0, 7); received.set(m, (received.get(m) ?? 0) + p.amountPaise); }
+  const thisMonth = istDay(new Date().toISOString()).slice(0, 7);
+  // Every month from the first with any activity to now, so a month with no invoice shows up as one.
+  const first = [...pnl.map((r) => r.month), ...received.keys()].sort()[0];
+  const months: string[] = [];
+  for (let m = thisMonth; first && m >= first && months.length < 24; m = istDay(new Date(Date.parse(`${m}-15T12:00:00Z`) - 31 * 86_400_000)).slice(0, 7)) months.push(m);
+  const rows = months.map((month) => {
+    const r = pnl.filter((x) => x.month === month);
+    const invoiced = r.reduce((a, x) => a + x.revenuePaise, 0), spent = r.reduce((a, x) => a + x.expensesPaise, 0);
+    return { month, invoiced, received: received.get(month) ?? 0, spent, profit: invoiced - spent };
+  });
+  const total = rows.reduce((a, r) => ({ invoiced: a.invoiced + r.invoiced, received: a.received + r.received, spent: a.spent + r.spent, profit: a.profit + r.profit }), { invoiced: 0, received: 0, spent: 0, profit: 0 });
+  const margin = (r: { invoiced: number; profit: number }) => (r.invoiced > 0 ? `${Math.round((r.profit / r.invoiced) * 100)}%` : "—");
+  const label = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+  const money = (v: number, tone?: boolean) => <td className={cn("py-1.5 text-right font-mono tnum", tone && (v < 0 ? "text-risk" : "text-ok"))}>{v ? formatFull(v) : "—"}</td>;
+  return (
+    <section className={tile}>
+      <h2 className="t-eyebrow m-0 mb-1 text-ink-3">Month by month</h2>
+      <p className="t-meta m-0 mb-3 text-ink-3">Profit is invoiced before GST (less credit notes) minus this client's expenses. Received includes GST. Add expenses under Expenses and pick this client.</p>
+      {!rows.length ? (
+        <p className="t-dense m-0 text-ink-3">No invoices or expenses for this client yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse fs-12.5">
+            <thead>
+              <tr className="border-b border-line text-ink-3">
+                <th className="py-1.5 text-left font-normal">Month</th>
+                <th className="py-1.5 text-right font-normal">Invoiced</th>
+                <th className="py-1.5 text-right font-normal">Received</th>
+                <th className="py-1.5 text-right font-normal">Expenses</th>
+                <th className="py-1.5 text-right font-normal">Profit</th>
+                <th className="py-1.5 text-right font-normal">Margin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.month} className={cn("border-b border-line", r.month === thisMonth && "font-medium")}>
+                  <td className="py-1.5">{label(r.month)}{r.month === thisMonth && <span className="text-ink-3"> · so far</span>}</td>
+                  {money(r.invoiced)}{money(r.received)}{money(r.spent)}{money(r.profit, true)}
+                  <td className="py-1.5 text-right font-mono tnum text-ink-3">{margin(r)}</td>
+                </tr>
+              ))}
+              <tr className="font-medium">
+                <td className="py-1.5">Total</td>
+                {money(total.invoiced)}{money(total.received)}{money(total.spent)}{money(total.profit, true)}
+                <td className="py-1.5 text-right font-mono tnum text-ink-3">{margin(total)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** Paid / Payment due / Overdue / Not billed yet, from the client's invoices. `only` shows it just in that state. */
 function RetainerPill({ companyId, only }: { companyId: string; only?: string }) {
