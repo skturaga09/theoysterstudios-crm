@@ -156,7 +156,13 @@ export function plainText(m: GmailMessage) {
 const automated = (m: GmailMessage, from: string) =>
   !!header(m, "List-Unsubscribe") || /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?|bounce)/i.test(from) || header(m, "Auto-Submitted").toLowerCase().startsWith("auto");
 
-type SyncContext = { db: Db; f: Fetch; rules: RoutingRule[]; active: Set<string>; ourDomains: Set<string>; ourEmails: Set<string> };
+type SyncContext = { db: Db; f: Fetch; rules: RoutingRule[]; active: Set<string>; ourDomains: Set<string>; ourEmails: Set<string>; memberByEmail: Map<string, string>; shared?: string };
+
+/** Team members in a meeting: those invited, plus whoever connected the calendar unless it's the shared studio one. */
+function inMeeting(ctx: SyncContext, acct: GoogleAccount, attendees: CalEvent["attendees"]) {
+  const ids = (attendees ?? []).map((a) => ctx.memberByEmail.get(String(a.email).toLowerCase())).filter((x): x is string => !!x);
+  return [...new Set(acct.email === ctx.shared ? ids : [acct.connectedBy, ...ids])];
+}
 
 /** Store a message once across every connected mailbox (the same email can reach enquiry@ and a person). */
 async function firstTime(db: Db, key: string) {
@@ -302,7 +308,7 @@ async function syncCalendar(ctx: SyncContext, acct: GoogleAccount, token: string
       const email = g.email!.toLowerCase();
       if (!(await firstTime(ctx.db, `calendar:${ev.id}:${email}`))) {
         // Already filed from a teammate's calendar: this person is in the meeting too.
-        await ctx.db.collection<Doc>("activities").updateMany({ eventId: ev.id }, { $addToSet: { memberIds: acct.connectedBy } } as never);
+        await ctx.db.collection<Doc>("activities").updateMany({ eventId: ev.id }, { $addToSet: { memberIds: { $each: inMeeting(ctx, acct, ev.attendees) } } } as never);
         continue;
       }
       const contact = await ctx.db.collection<Doc>("contacts").findOne({ email });
@@ -318,7 +324,7 @@ async function syncCalendar(ctx: SyncContext, acct: GoogleAccount, token: string
           actorId: "calendar",
           meetingAt: new Date(when).toISOString(), // when it happens, for the CRM calendar
           eventId: ev.id,
-          memberIds: [acct.connectedBy], // whose calendar it's on, so they always see it
+          memberIds: inMeeting(ctx, acct, ev.attendees), // the team members in it, so they always see it
           text: `has a meeting with ${contact.name}: ${label}`,
           at: new Date().toISOString(),
         });
@@ -332,7 +338,7 @@ async function syncCalendar(ctx: SyncContext, acct: GoogleAccount, token: string
 }
 
 /** A person's own Google Calendar meeting, copied in so it shows on their CRM Calendar and Home. */
-export type CalendarEvent = { _id: string; memberId: string; account: string; eventId: string; title: string; start: string; end?: string; allDay: boolean; meetLink?: string; htmlLink?: string; guests: number };
+export type CalendarEvent = { _id: string; memberId: string; account: string; eventId: string; title: string; start: string; end?: string; allDay: boolean; meetLink?: string; htmlLink?: string; guests: number; people: string[] };
 
 /**
  * Every meeting on the person's calendar from yesterday to 60 days ahead — Google Meet calls made outside the CRM
@@ -358,6 +364,7 @@ export async function mirrorCalendar(db: Db, f: Fetch, acct: GoogleAccount, toke
       ...((e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === "video")?.uri) && { meetLink: e.hangoutLink ?? e.conferenceData!.entryPoints!.find((p) => p.entryPointType === "video")!.uri }),
       ...(e.htmlLink && { htmlLink: e.htmlLink }),
       guests: e.attendees?.filter((a) => !a.self && !a.resource).length ?? 0,
+      people: [...new Set([acct.email, ...(e.attendees ?? []).map((a) => String(a.email ?? "").toLowerCase()).filter(Boolean)])], // who's in it, for the shared studio calendar
     }));
   const col = db.collection<CalendarEvent>("calendarEvents");
   if (events.length) await col.bulkWrite(events.map((e) => ({ replaceOne: { filter: { _id: e._id }, replacement: e, upsert: true } })));
@@ -375,10 +382,12 @@ export async function syncGoogle(db: Db, f: Fetch) {
 
   const workspace = await db.collection<Doc>("workspace").findOne({ _id: "studio" });
   const ourDomains = new Set([String(workspace?.googleDomain ?? ""), ...accounts.map((a) => domainOf(a.email))].filter((d) => d && d !== "gmail.com"));
-  const ourEmails = new Set([...accounts.map((a) => a.email), ...(await db.collection<Doc>("members").find({}, { projection: { email: 1 } }).toArray()).map((m) => String(m.email))]);
+  const members = await db.collection<Doc>("members").find({}, { projection: { email: 1, status: 1 } }).toArray();
+  const ourEmails = new Set([...accounts.map((a) => a.email), ...members.map((m) => String(m.email))]);
+  const memberByEmail = new Map(members.filter((m) => m.status !== "removed").map((m) => [String(m.email).toLowerCase(), m._id]));
   const rules = ((await db.collection<Doc>("routing").findOne({ _id: "rules" }))?.rules as RoutingRule[] | undefined) ?? [];
   const active = new Set((await db.collection<Doc>("members").find({ status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((x) => x._id));
-  const ctx: SyncContext = { db, f, rules, active, ourDomains, ourEmails };
+  const ctx: SyncContext = { db, f, rules, active, ourDomains, ourEmails, memberByEmail, shared: workspace?.meetingEmail ? String(workspace.meetingEmail) : undefined };
 
   let stored = 0;
   for (const acct of accounts) {

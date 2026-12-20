@@ -409,7 +409,7 @@ describe("auth", () => {
       { id: "e1", status: "confirmed", summary: "Discovery call", created: "2026-10-14T09:00:00Z", start: { dateTime: "2099-01-10T10:00:00+05:30" }, attendees: [{ email: "studio@theoysterstudios.com", self: true }, { email: "New.Person@startup.io", displayName: "Neel" }] },
       { id: "e2", status: "confirmed", summary: "Review", start: { dateTime: "2099-01-11T10:00:00+05:30" }, attendees: [{ email: "asha@client.in" }] },
       // Made outside the CRM: an internal Google Meet, and an invitation they declined.
-      { id: "e3", status: "confirmed", summary: "Team stand-up", start: { dateTime: "2099-01-12T09:30:00+05:30" }, end: { dateTime: "2099-01-12T10:00:00+05:30" }, hangoutLink: "https://meet.google.com/xyz-abcd-efg", attendees: [{ email: "studio@theoysterstudios.com", self: true }] },
+      { id: "e3", status: "confirmed", summary: "Team stand-up", start: { dateTime: "2099-01-12T09:30:00+05:30" }, end: { dateTime: "2099-01-12T10:00:00+05:30" }, hangoutLink: "https://meet.google.com/xyz-abcd-efg", attendees: [{ email: "studio@theoysterstudios.com", self: true }, { email: (await call("GET", "/me")).json().email }] },
       { id: "e4", status: "confirmed", summary: "Skipped", start: { dateTime: "2099-01-13T09:30:00+05:30" }, attendees: [{ email: "studio@theoysterstudios.com", self: true, responseStatus: "declined" }] },
     ];
     expect((await syncGoogle(deps.db, fakeGoogle)).stored).toBe(2);
@@ -420,12 +420,15 @@ describe("auth", () => {
     const mine = (await call("GET", "/calendar/mine", undefined, "ok:teammate@gmail.com")).json() as { title: string; meetLink?: string }[];
     expect(mine.map((e) => e.title)).toEqual(["Discovery call", "Review", "Team stand-up"]);
     expect(mine.find((e) => e.title === "Team stand-up")?.meetLink).toBe("https://meet.google.com/xyz-abcd-efg");
-    expect((await call("GET", "/calendar/mine")).json()).toEqual([]); // only your own
-    // An admin's calendar is shared with the other admins.
-    const mate = (await call("GET", "/members")).json().find((m: { email: string }) => m.email === "teammate@gmail.com");
-    await call("PATCH", `/members/${mate.id}`, { role: "admin" });
-    expect(((await call("GET", "/calendar/mine")).json() as { title: string }[]).map((e) => e.title)).toEqual(["Discovery call", "Review", "Team stand-up"]);
-    await call("PATCH", `/members/${mate.id}`, { role: "crew" });
+    // Someone else's calendar shows you only the meetings you're invited to.
+    const titles = async (as?: string) => ((await call("GET", "/calendar/mine", undefined, as)).json() as { title: string }[]).map((e) => e.title);
+    expect(await titles()).toEqual(["Team stand-up"]);
+    // Made the studio's shared meetings account, even the person who connected it sees only the meetings they're in.
+    const ws = (await call("GET", "/workspace")).json();
+    expect((await call("PUT", "/workspace", { ...ws, meetingEmail: "Studio@theoysterstudios.com" })).json().meetingEmail).toBe("studio@theoysterstudios.com");
+    expect(await titles("ok:teammate@gmail.com")).toEqual([]);
+    expect(await titles()).toEqual(["Team stand-up"]);
+    await call("PUT", "/workspace", ws);
 
     // An expired access token is renewed with the refresh token.
     await deps.db.collection("googleAccounts").updateOne({ _id: "studio@theoysterstudios.com" } as never, { $set: { accessTokenExpiresAt: "2000-01-01T00:00:00Z" } });
@@ -788,6 +791,18 @@ describe("api", () => {
     expect(req.url).toContain("conferenceDataVersion=1");
     expect(req.url).toContain("sendUpdates=all"); // Google emails the client the invite
     expect(req.body).toMatchObject({ summary: "Wedding planning call", attendees: [{ email: "riya@example.com" }], conferenceData: { createRequest: { conferenceSolutionKey: { type: "hangoutsMeet" } } } });
+    // With a studio meetings account set, anyone can book from it: they're invited too, and teammates on the list see it.
+    await call("POST", "/members", { email: "planner@gmail.com" });
+    const ws = (await call("GET", "/workspace")).json();
+    await call("PUT", "/workspace", { ...ws, meetingEmail: "hello@theoysterstudios.com" });
+    expect((await call("POST", "/meetings", body, "ok:planner@gmail.com")).json().error).toContain("hello@theoysterstudios.com"); // not connected yet
+    await deps.db.collection("googleAccounts").updateOne({ _id: "me@theoysterstudios.com" as never }, { $set: { email: "me@theoysterstudios.com" } });
+    await call("PUT", "/workspace", { ...ws, meetingEmail: "me@theoysterstudios.com" });
+    const booked = (await call("POST", "/meetings", { ...body, guests: ["riya@example.com", me.email] }, "ok:planner@gmail.com")).json();
+    expect(sent.at(-1)!.body.attendees).toEqual([{ email: "riya@example.com" }, { email: me.email }, { email: "planner@gmail.com" }]);
+    const planner = (await call("GET", "/members")).json().find((x: { email: string }) => x.email === "planner@gmail.com");
+    expect([...booked.activity.memberIds].sort()).toEqual([me.id, planner.id].sort());
+    await call("PUT", "/workspace", ws);
     await deps.db.collection("googleAccounts").deleteMany({ connectedBy: me.id });
   });
 

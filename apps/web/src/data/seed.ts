@@ -252,7 +252,7 @@ export const SAMPLE_WORKSPACE: Workspace = {
   gstin: "29AAPFP7781K1ZD",
   address: "3rd Floor, 12 Lavelle Road, Bengaluru 560001",
   googleDomain: "",
-  enquiryEmail: "",
+  enquiryEmail: "", meetingEmail: "hello@theoysterstudios.com",
   instagramHandle: "",
   whatsappNumber: "",
   membersSeeAllDeals: true,

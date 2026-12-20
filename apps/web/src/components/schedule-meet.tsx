@@ -7,8 +7,9 @@ import { api } from "../lib/api";
 import { IS_DEMO } from "../lib/demo";
 
 /**
- * "Google Meet" button: books a meeting with the client on your own Google Calendar, with a Meet link, and Google
- * emails them the invite. The meeting shows on the lead's or client's timeline, the CRM Calendar and Home.
+ * "Google Meet" button: books a meeting on the studio's meetings account (Settings → Workspace), or your own Google
+ * Calendar if none is set, with a Meet link; Google emails everyone the invite. Shows on the lead's timeline, and on
+ * the CRM Calendar and Home of each teammate in it.
  */
 export function ScheduleMeet({ companyId, dealId, title: suggested, size = "sm" }: { companyId?: string; dealId?: string; title?: string; size?: "sm" | "default" }) {
   const s = useCrm();
@@ -67,11 +68,11 @@ export function ScheduleMeet({ companyId, dealId, title: suggested, size = "sm" 
               </Select>
             </label>
           </div>
-          <label className={field}><span className={lab}>Client's email (more than one: separate with commas)</span>
+          <label className={field}><span className={lab}>Guests: the client and any teammates (separate with commas)</span>
             <Input value={f.guests} onChange={(e) => put({ guests: e.target.value })} placeholder="riya@example.com" />
           </label>
           <label className={field}><span className={lab}>Agenda (goes in the invite)</span><Textarea rows={3} value={f.notes} onChange={(e) => put({ notes: e.target.value })} placeholder="What you'll go through" /></label>
-          <p className="t-meta m-0 text-ink-3">Booked on your Google Calendar with a Google Meet link. Google emails the invite to the client; it also shows on this client's timeline, the CRM Calendar and Home.</p>
+          <p className="t-meta m-0 text-ink-3">Booked on the studio's Google Calendar with a Meet link, and you're invited. Google emails everyone the invite. It shows on this client's timeline, and on the CRM Calendar and Home of each teammate in it.</p>
           <Button type="submit" variant="ink" disabled={busy} className="self-start"><img src={MEET_ICON} alt="" className="size-4" />{busy ? "Booking…" : "Book the meeting"}</Button>
         </form>
       </Sheet>

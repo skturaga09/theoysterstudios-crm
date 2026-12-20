@@ -390,13 +390,13 @@ export function buildApp({
     return handleWebhook(db, f, req.body as Parameters<typeof handleWebhook>[2]);
   });
   /** My meetings from my connected Google Calendar (yesterday onwards), for my Calendar and Home. */
-  // Your own calendar; admins also see every admin's calendar, so the studio's shared account shows for all of them.
+  // Your own connected calendar, plus any meeting you're invited to on another one — the shared studio
+  // meetings account shows each person only the meetings they're in.
   app.get("/calendar/mine", async (req) => {
-    const whose = req.member.role === "admin"
-      ? (await db.collection<Doc>("members").find({ role: "admin", status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((m) => m._id).concat(req.member._id)
-      : [req.member._id];
-    const events = await db.collection<CalendarEvent>("calendarEvents").find({ memberId: { $in: whose }, start: { $gte: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } }).sort({ start: 1 }).limit(1000).toArray();
-    const seen = new Set<string>(); // one meeting on two admins' calendars shows once
+    const shared = (await getWorkspace()).meetingEmail;
+    const mine = { $or: [{ memberId: req.member._id, ...(shared ? { account: { $ne: shared } } : {}) }, { people: req.member.email.toLowerCase() }] };
+    const events = await db.collection<CalendarEvent>("calendarEvents").find({ ...mine, start: { $gte: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) } }).sort({ start: 1 }).limit(1000).toArray();
+    const seen = new Set<string>(); // one meeting on two calendars shows once
     return events.filter((e) => !seen.has(e.eventId) && !!seen.add(e.eventId)).map(({ _id, memberId: _m, account: _a, ...e }) => ({ id: _id, ...e }));
   });
 
@@ -415,8 +415,20 @@ export function buildApp({
       .parse(req.body);
     if (+new Date(m.start) < Date.now() - 5 * 60_000) return reply.code(422).send({ error: "Pick a time in the future" });
     const keys = (await getKeys()) as { googleClientId?: string; googleClientSecret?: string };
-    const acct = await googleAccounts.findOne({ connectedBy: req.member._id });
-    if (!keys.googleClientId || !keys.googleClientSecret || !acct) return reply.code(409).send({ error: "Connect your Google account first (Settings → Integrations → Gmail / Calendar)" });
+    // Booked from the studio's meetings account when one is set, otherwise from your own connected account.
+    const shared = (await getWorkspace()).meetingEmail;
+    const acct = (shared && (await googleAccounts.findOne({ _id: shared }))) || (await googleAccounts.findOne({ connectedBy: req.member._id }));
+    if (!keys.googleClientId || !keys.googleClientSecret || !acct)
+      return reply.code(409).send({
+        error: shared
+          ? `The studio's meetings account (${shared}) isn't connected. An admin connects it in Settings → Integrations → Google Calendar.`
+          : "No Google account to book from. An admin sets the studio's meetings account in Settings → Workspace and connects it in Settings → Integrations.",
+      });
+    // On someone else's calendar, the person booking is invited too, so it's on their calendar and in their CRM.
+    const me = req.member.email.toLowerCase();
+    const ownCalendar = acct.connectedBy === req.member._id && acct.email !== shared;
+    if (!ownCalendar && acct.email !== me && !m.guests.includes(me)) m.guests.push(me);
+    const team = (await db.collection<Doc>("members").find({ email: { $in: m.guests }, status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((x) => x._id);
     try {
       const token = await googleAccessToken(db, f, { googleClientId: keys.googleClientId, googleClientSecret: keys.googleClientSecret }, acct);
       const ev = await scheduleMeet(db, f, token, m);
@@ -441,7 +453,7 @@ export function buildApp({
         meetingAt: new Date(m.start).toISOString(),
         meetLink: ev.meetLink,
         eventId: ev.id,
-        memberIds: [req.member._id],
+        memberIds: [...new Set([req.member._id, ...team])],
         at: now(),
       };
       await db.collection<Doc>("activities").insertOne(activity);

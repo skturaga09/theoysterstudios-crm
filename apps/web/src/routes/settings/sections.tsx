@@ -55,6 +55,7 @@ const WS_FIELDS: { key: WsField; label: string; hint: string; placeholder?: stri
   { key: "address", label: "Registered address", hint: "Printed on tax invoices.", placeholder: "Street, city, PIN", group: "studio" },
   { key: "googleDomain", label: "Google Workspace domain", hint: "For Gmail and Calendar. Team addresses on this domain can be connected.", placeholder: "theoysterstudios.com", mono: true, group: "connections" },
   { key: "enquiryEmail", label: "Enquiry inbox", hint: "Shared inbox whose new emails become leads.", placeholder: "enquiry@theoysterstudios.com", mono: true, group: "connections" },
+  { key: "meetingEmail", label: "Meetings account", hint: "Studio Google account that books every Google Meet made in the CRM (connect it in Integrations). The person booking is invited, and each person sees only the meetings they're in.", placeholder: "hello@theoysterstudios.com", mono: true, group: "connections" },
   { key: "instagramHandle", label: "Instagram account", hint: "Business account whose DMs become leads.", placeholder: "@theoysterstudios", mono: true, group: "connections" },
   { key: "whatsappNumber", label: "WhatsApp Business number", hint: "With country code. Used once the WhatsApp API is set up.", placeholder: "+91 98765 43210", mono: true, group: "connections" },
 ];
