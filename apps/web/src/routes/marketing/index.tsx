@@ -26,7 +26,7 @@ import { ClientPhoto } from "../../components/client-photo";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { useContentItems, type ContentItem } from "../../data/content";
-import { invoiceStatus, isMarketingClient } from "../../data/derive";
+import { invoiceStatus, isMarketingClient, isMarketingLead } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import { ServiceCosts } from "../records/client";
@@ -95,8 +95,7 @@ export function MarketingClientsRoute() {
   const deals = useCrm((s) => s.deals);
   const navigate = useNavigate();
   const work = useWork();
-  // A lead turned into a deal from Inbox isn't a client yet: it stays in the Pipeline until won (or set up here by hand).
-  const inPipeline = (c: Company) => !c.clientSince && !c.accountStatus && !c.category && !c.subscription && deals.some((d) => d.companyId === c.id);
+  const inPipeline = (c: Company) => isMarketingLead(c, deals);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [over, setOver] = useState<AccountStatus>();

@@ -22,7 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export type CountKey = "inbox" | "pipeline" | "tasks" | "companies" | "contacts" | "invoices";
+export type CountKey = "inbox" | "pipeline" | "tasks" | "companies" | "marketing" | "contacts" | "invoices";
 export type NavItem = { to: string; label: string; icon: LucideIcon; count?: CountKey; shortcut?: string; /** Hidden from roles with no access to it. */ area?: Area; /** Only roles that can change this area (e.g. expenses: owners and Finance). */ edit?: boolean; /** Owners / admins only. */ admin?: boolean; /** Only these roles. */ roles?: Role[] };
 export type NavSection = { label?: string; items: NavItem[] };
 
@@ -41,7 +41,7 @@ export const NAV: NavSection[] = [
     label: "Records",
     items: [
       { to: "/clients", label: "Photography clients", icon: Building2, count: "companies", area: "sales" },
-      { to: "/marketing", label: "Marketing clients", icon: Megaphone, area: "projects" },
+      { to: "/marketing", label: "Marketing clients", icon: Megaphone, count: "marketing", area: "projects" },
       { to: "/contacts", label: "Contacts", icon: Users, count: "contacts", area: "sales" },
       { to: "/quotes", label: "Quotations", icon: FileSignature, area: "sales" },
       { to: "/invoices", label: "Invoices", icon: FileText, count: "invoices", area: "finance" },

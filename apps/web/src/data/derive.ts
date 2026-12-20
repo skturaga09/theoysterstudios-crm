@@ -83,3 +83,7 @@ export const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? o
 
 /** A marketing client: tagged Marketing, or given any marketing-workspace detail. Everyone else is a photography client. */
 export const isMarketingClient = (c: Company) => c.business === "marketing" || !!c.accountStatus || !!c.category || !!c.subscription;
+/** A marketing lead turned into a deal from Inbox isn't a client yet: it stays in the Pipeline until won (or set up by hand). */
+export const isMarketingLead = (c: Company, deals: Deal[]) => !c.clientSince && !c.accountStatus && !c.category && !c.subscription && deals.some((d) => d.companyId === c.id);
+/** Who the Marketing clients board lists. */
+export const onMarketingBoard = (c: Company, deals: Deal[]) => isMarketingClient(c) && !isMarketingLead(c, deals);
