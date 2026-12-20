@@ -216,10 +216,10 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
 }
 
 /**
- * "Client" for a new task: type part of the client's name, the service or the contact person and pick from the
+ * "Client" for a new task or a logged call: type part of the client's name, the service or the contact person and pick from the
  * matches (↑ ↓ Enter work), instead of scrolling one long dropdown. Holds the chosen lead's id; × clears it.
  */
-function ClientSearch({ value, onChange }: { value: string; onChange: (dealId: string) => void }) {
+function ClientSearch({ value, onChange, required }: { value: string; onChange: (dealId: string) => void; required?: boolean }) {
   const s = useCrm();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
@@ -271,7 +271,7 @@ function ClientSearch({ value, onChange }: { value: string; onChange: (dealId: s
               )) : <li className="px-2.5 py-1.5 fs-12 text-ink-3">No client matches “{q.trim()}”.</li>}
             </ul>
           )}
-          <span className="fs-11.5 text-ink-3">Optional. Leave empty for a task that isn't about a client.</span>
+          {!required && <span className="fs-11.5 text-ink-3">Optional. Leave empty for a task that isn't about a client.</span>}
         </>
       )}
     </div>
@@ -280,7 +280,7 @@ function ClientSearch({ value, onChange }: { value: string; onChange: (dealId: s
 
 function LogCallForm({ dealId, onDone }: { dealId?: string; onDone: () => void }) {
   const s = useCrm();
-  const [deal, setDeal] = useState(dealId ?? s.deals[0]?.id ?? "");
+  const [deal, setDeal] = useState(dealId ?? "");
   const [mins, setMins] = useState("20");
   const [notes, setNotes] = useState("");
   const [kind, setKind] = useState<"call" | "whatsapp" | "email">("call");
@@ -292,7 +292,7 @@ function LogCallForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
       onSubmit={(e) => {
         e.preventDefault();
         const d = s.deals.find((x) => x.id === deal);
-        if (!d) return;
+        if (!d) return toast("Pick the client first");
         const what = kind === "call" ? `logged a call · ${mins} min` : kind === "whatsapp" ? "logged a WhatsApp conversation" : "logged an email";
         s.addActivity({ type: kind === "email" ? "email" : "call", dealId: d.id, companyId: d.companyId, text: what, body: notes.trim() || undefined });
         // The next follow-up replaces the one just done; clearing the date means none is planned.
@@ -301,11 +301,7 @@ function LogCallForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
         onDone();
       }}
     >
-      <Field label="Deal">
-        <Select value={deal} onChange={(e) => setDeal(e.target.value)}>
-          {s.deals.map((d) => <option key={d.id} value={d.id}>{s.companies.find((c) => c.id === d.companyId)?.name} — {d.title}</option>)}
-        </Select>
-      </Field>
+      <ClientSearch value={deal} onChange={setDeal} required />
       <div className="grid grid-cols-2 gap-3">
         <Field label="How">
           <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
