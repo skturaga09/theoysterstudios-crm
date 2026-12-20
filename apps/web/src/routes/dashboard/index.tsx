@@ -23,7 +23,7 @@ export function DashboardRoute() {
   if (roleOf(me.role) !== "admin") return <Navigate to="/" replace />;
 
   const input: DashboardInput = {
-    deals: s.deals,
+    deals: [...s.deals, ...s.lostDeals], // lost ones only feed the win/loss numbers
     projects: s.projects,
     // Older tasks may only know their business through their deal.
     tasks: s.tasks.map((t) => ({ ...t, business: t.business ?? s.deals.find((d) => d.id === t.dealId)?.business })),

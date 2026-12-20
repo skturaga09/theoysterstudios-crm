@@ -147,7 +147,7 @@ export function Board({ deals, stages, business }: { deals: Deal[]; stages: Pipe
             note={<button onClick={() => setAllWins((v) => !v)} className="fs-11 text-ink-3 hover:text-ink">{allWins ? "Show this month only" : `This month · show all ${byStage(WON.id).length}`}</button>}
           />
         )}
-        <Rail stage="lost" name="Lost" tone="risk" deals={byStage("lost")} open={lostOpen} onToggle={() => setLostOpen((o) => !o)} highlight={overStage === "lost" && activeId !== null} total={totals.at(-1)!} />
+        <Rail stage="lost" name="Mark lost" tone="risk" deals={byStage("lost")} open={lostOpen} onToggle={() => setLostOpen((o) => !o)} highlight={overStage === "lost" && activeId !== null} total={totals.at(-1)!} />
       </div>
       <DragOverlay dropAnimation={{ duration: 220, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }}>
         {active ? (

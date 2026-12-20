@@ -25,9 +25,10 @@ function Head({ title, meta, onExport }: { title: string; meta?: string; onExpor
 export function GrowthReports({ since, rangeLabel }: { since: number; rangeLabel: string }) {
   const s = useCrm();
   const seesCosts = useAccess("finance") === "edit";
-  const deals = s.deals.filter((d) => +new Date(d.createdAt) >= since);
+  const all = [...s.deals, ...s.lostDeals]; // lost leads count here: conversion, seasons and loss reasons
+  const deals = all.filter((d) => +new Date(d.createdAt) >= since);
   const sources = bySource(deals, s.invoices);
-  const season = seasons(s.deals);
+  const season = seasons(all);
   const reasons = lostReasons(deals);
   const ads = adReturn(deals, s.expenses.filter((e) => +new Date(`${e.date}T12:00:00+05:30`) >= since));
   const photography = s.businessView !== "marketing";

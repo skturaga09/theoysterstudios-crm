@@ -57,6 +57,8 @@ interface CrmState {
   companies: Company[];
   contacts: Contact[];
   deals: Deal[];
+  /** Lost leads, kept out of `deals` and every list; only for win/loss numbers in Reports and the dashboard. */
+  lostDeals: Deal[];
   conversations: Conversation[];
   activities: Activity[];
   tasks: Task[];
@@ -190,6 +192,7 @@ const raw = create<CrmState>((set, get) => ({
   companies: COMPANIES,
   contacts: CONTACTS,
   deals: DEALS,
+  lostDeals: [],
   conversations: CONVERSATIONS,
   activities: ACTIVITIES,
   tasks: TASKS,
@@ -483,11 +486,36 @@ function scoped(st: CrmState): CrmState {
       activities: st.activities.filter((a) => a.type === "meeting" || (a.dealId ? dealIds.has(a.dealId) : a.companyId ? companyIds.has(a.companyId) : true)),
     };
   }
-  // Open tasks of a lost enquiry or a closed project aren't work any more: they leave every list (done ones stay as history).
+  // Lost leads leave the CRM's screens (they stay in the database for later marketing): the leads, clients whose
+  // every lead was lost (and who have no project), those clients' people, and the tasks, notes, quotations and
+  // chats that belong to them. A chat with an unread message stays, so a lost client writing again isn't missed.
+  // Invoices and expenses stay: they're the books. Decided across both businesses.
   const lost = new Set(st.deals.filter((d) => d.stage === "lost").map((d) => d.id));
+  if (lost.size) {
+    const live = new Set(st.deals.filter((d) => !lost.has(d.id)).map((d) => d.companyId));
+    const withProject = new Set(st.projects.map((p) => p.companyId));
+    const goneCos = new Set(st.deals.filter((d) => lost.has(d.id) && !live.has(d.companyId) && !withProject.has(d.companyId)).map((d) => d.companyId));
+    const liveContacts = new Set(st.deals.filter((d) => !lost.has(d.id)).map((d) => d.contactId));
+    const goneContacts = new Set(
+      out.contacts.filter((c) => (c.companyId ? goneCos.has(c.companyId) : st.deals.some((d) => d.contactId === c.id && lost.has(d.id)) && !liveContacts.has(c.id))).map((c) => c.id),
+    );
+    const gone = (x: { dealId?: string; companyId?: string; projectId?: string }) => (x.dealId ? lost.has(x.dealId) : !x.projectId && !!x.companyId && goneCos.has(x.companyId));
+    out = {
+      ...out,
+      deals: out.deals.filter((d) => !lost.has(d.id)),
+      lostDeals: out.deals.filter((d) => lost.has(d.id)),
+      companies: out.companies.filter((c) => !goneCos.has(c.id)),
+      contacts: out.contacts.filter((c) => !goneContacts.has(c.id)),
+      tasks: out.tasks.filter((t) => !gone(t)),
+      activities: out.activities.filter((a) => !gone(a)),
+      quotes: out.quotes.filter((q) => !gone(q)),
+      conversations: out.conversations.filter((c) => c.unread || !((c.dealId && lost.has(c.dealId)) || (c.contactId && goneContacts.has(c.contactId)))),
+    };
+  }
+  // Open tasks of a closed project aren't work any more (done ones stay as history).
   const closed = new Set(st.projects.filter((p) => p.status === "closed").map((p) => p.id));
-  if (lost.size || closed.size) {
-    const tasks = out.tasks.filter((t) => t.done || !((t.dealId && lost.has(t.dealId)) || (t.projectId && closed.has(t.projectId))));
+  if (closed.size) {
+    const tasks = out.tasks.filter((t) => t.done || !(t.projectId && closed.has(t.projectId)));
     if (tasks.length !== out.tasks.length) out = { ...out, tasks };
   }
   memo = { st, out };

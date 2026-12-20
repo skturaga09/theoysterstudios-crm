@@ -41,7 +41,8 @@ function nextStep(d: Deal): { text: string; tone: "risk" | "warn" | "ok" | "mute
  */
 export function ClientPipeline({ deals, stages, business }: { deals: Deal[]; stages: PipelineStage[]; business: Business }) {
   const companies = useCrm((s) => s.companies);
-  const [focus, setFocus] = usePref<string>(`pipeline.focus.${business}`, "open");
+  const [picked, setFocus] = usePref<string>(`pipeline.focus.${business}`, "open");
+  const focus = picked === "lost" ? "open" : picked; // lost leads aren't shown any more
   const [query, setQuery] = useState("");
   const open = stages.filter((s) => s.kind === "open");
   const won = stages.find((s) => s.kind === "won");
@@ -66,7 +67,6 @@ export function ClientPipeline({ deals, stages, business }: { deals: Deal[]; sta
     { id: "open", label: "All open leads", deals: total },
     ...open.map((s) => ({ id: s.id as Focus, label: s.label, deals: count(s.id) })),
     ...(won ? [{ id: won.id as Focus, label: `${won.label} this month`, deals: count(won.id), tone: "ok" as const }] : []),
-    { id: "lost", label: "Lost this month", deals: count("lost"), tone: "risk" },
   ];
   const label = tiles.find((t) => t.id === focus)?.label ?? "All open leads";
 

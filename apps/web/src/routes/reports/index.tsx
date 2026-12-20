@@ -47,6 +47,8 @@ function collectedByMonth(invoices: Invoice[], months: number) {
 
 export function ReportsRoute() {
   const s = useCrm();
+  // Win/loss numbers count the lost leads the rest of the CRM hides.
+  const allDeals = useMemo(() => [...s.deals, ...s.lostDeals], [s.deals, s.lostDeals]);
   const [range, setRange] = useState<Range>("quarter");
   const since = Date.now() - DAYS[range] * 86_400_000;
 
@@ -56,18 +58,18 @@ export function ReportsRoute() {
     () =>
       IS_DEMO
         ? s.leads
-        : s.deals.map((d) => ({ id: d.id, channel: d.channel, stage: d.stage, at: d.createdAt })),
-    [s.deals, s.leads],
+        : allDeals.map((d) => ({ id: d.id, channel: d.channel, stage: d.stage, at: d.createdAt })),
+    [allDeals, s.leads],
   );
   const leads = useMemo(() => leadHistory.filter((l) => +new Date(l.at) >= since), [leadHistory, since]);
-  const won = s.deals.filter((d) => d.stage === "won");
+  const won = allDeals.filter((d) => d.stage === "won");
   const wonInRange = won.filter((d) => d.wonAt && +new Date(d.wonAt) >= since);
   const closedLeads = leads.filter((l) => l.stage === "won" || l.stage === "lost");
   const winRate = closedLeads.length ? Math.round((leads.filter((l) => l.stage === "won").length / closedLeads.length) * 100) : 0;
   const basis = wonInRange.length ? wonInRange : won;
   const avgDeal = basis.length ? Math.round(sum(basis.map((d) => d.valuePaise)) / basis.length) : 0;
   const cycle = basis.length ? Math.round(sum(basis.map((d) => (+new Date(d.wonAt!) - +new Date(d.createdAt)) / 86_400_000)) / basis.length) : 0;
-  const forecast = Math.round(sum(s.deals.filter(isOpen).map((d) => d.valuePaise * probabilityOf(s.pipelines, d))));
+  const forecast = Math.round(sum(allDeals.filter(isOpen).map((d) => d.valuePaise * probabilityOf(s.pipelines, d))));
   // The funnel follows one pipeline: the business being viewed (photography's when viewing both).
   const run = runFor(s.pipelines, s.businessView === "all" ? undefined : s.businessView);
   const rank = (id: string) => run.findIndex((x) => x.id === id);
@@ -104,7 +106,7 @@ export function ReportsRoute() {
 
   const reps = s.members
     .map((m) => {
-      const mine = s.deals.filter((d) => d.ownerId === m.id);
+      const mine = allDeals.filter((d) => d.ownerId === m.id);
       const w = mine.filter((d) => d.stage === "won");
       const l = mine.filter((d) => d.stage === "lost");
       return {
