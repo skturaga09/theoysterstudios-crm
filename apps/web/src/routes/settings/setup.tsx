@@ -1,9 +1,10 @@
 import { Button, cn, Input, toast, confirmDialog } from "@pinnacle/ui";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { fmtAgo } from "@pinnacle/shared";
+import { BUSINESSES, BUSINESS_LABEL, fmtAgo, type Business } from "@pinnacle/shared";
 import { useCrm, useMe } from "../../data/store";
-import type { IntegrationStatus } from "../../data/sync";
+import type { InstagramAccountStatus, IntegrationStatus } from "../../data/sync";
+import { BusinessIcon } from "../../components/business-icon";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 
@@ -78,6 +79,7 @@ type Keys = {
   razorpayKeySecretSaved: boolean;
   razorpayWebhookSecretSaved: boolean;
   whatsappPhoneNumberId: string;
+  whatsappMarketingPhoneNumberId: string;
   whatsappTokenSaved: boolean;
   whatsappReminderTemplate: string;
   whatsappTemplateLanguage: string;
@@ -94,6 +96,7 @@ type KeyField =
   | "razorpayKeySecret"
   | "razorpayWebhookSecret"
   | "whatsappPhoneNumberId"
+  | "whatsappMarketingPhoneNumberId"
   | "whatsappToken"
   | "whatsappReminderTemplate"
   | "whatsappTemplateLanguage";
@@ -213,6 +216,11 @@ const metaSteps = (site: string, verifyToken: string): Step[] => [
       ),
     },
     { id: "m-live", title: "Switch the app to Live", body: <>At the top of the app dashboard, switch App mode from Development to <strong>Live</strong>. Meta only sends messages to Live apps.</> },
+    {
+      id: "m-second",
+      title: "Let the Marketing account (Pinnacle) sign in too",
+      body: <>On Pinnacle's Instagram, do the first two steps (Business account, Allow access to messages). Then in the same Meta app: App roles → Roles → Add people → <strong>Instagram Tester</strong> → Pinnacle's username. On Pinnacle's Instagram: Settings → Apps and websites → Tester invites → <strong>Accept</strong>. The keys, webhook and redirect URI stay the same.</>,
+    },
 ];
 
 const whatsappSteps = (site: string, verifyToken: string): Step[] => [
@@ -223,6 +231,7 @@ const whatsappSteps = (site: string, verifyToken: string): Step[] => [
   },
   { id: "w-product", title: "Add WhatsApp to the same Meta app as Instagram", body: <>developers.facebook.com → My Apps → <em>The Oyster Studios CRM</em> → Add products → <strong>WhatsApp</strong> → Set up → business portfolio <strong>The Oyster Studios</strong>. Use this same app: the CRM checks Instagram and WhatsApp messages with one Meta App secret.</> },
   { id: "w-number", title: "Add and verify the number", body: <>WhatsApp → API Setup → Add phone number: display name (the studio's name as clients see it; Meta reviews it), category, number, then the code. If asked for a 6-digit two-step PIN, set one and keep it in the studio's password manager. Copy the <strong>Phone number ID</strong> under the number (a long number, not the phone number) and paste it below.</> },
+  { id: "w-marketing", title: "Add Pinnacle's number (Marketing)", body: <>Add Pinnacle's number the same way, in the <strong>same WhatsApp account</strong> (API Setup → Add phone number), with Pinnacle as the display name. Paste its Phone number ID below as the Marketing one. Its messages become Marketing leads, replies go out from it, and Marketing payment reminders are sent from it. The token, webhook and template stay shared.</> },
   { id: "w-billing", title: "Add a payment method for WhatsApp", body: <>WhatsApp Manager → Payment settings. Meta charges a small amount per payment-reminder message (replies within 24 hours of a client's message are free); without a card, reminders fail.</> },
   { id: "w-token", title: "Create a permanent access token", body: <>business.facebook.com → Settings → Users → System users → Add: name <em>CRM</em>, role <strong>Admin</strong>. Assign assets: the app <em>The Oyster Studios CRM</em> and the studio's WhatsApp account, both full control. Generate new token → that app → expiry <strong>Never</strong> → tick <strong>whatsapp_business_messaging</strong> and <strong>whatsapp_business_management</strong>. Copy it (starts EA — shown once) and paste it below. Don't use the temporary token on API Setup; it stops after 24 hours.</> },
   {
@@ -373,10 +382,31 @@ export function GoogleSetup({ state, status, onChanged }: { state: SetupState; s
 }
 
 /** Meta steps, key fields and the Connect button for Instagram DMs. */
-export function MetaSetup({ state, connected }: { state: SetupState; connected: boolean }) {
+export function MetaSetup({ state, accounts, onChanged }: { state: SetupState; accounts: InstagramAccountStatus[]; onChanged: () => void }) {
   const site = window.location.origin;
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Business>();
   const ready = !!state.keys?.instagramAppId && !!state.keys.instagramAppSecretSaved && !!state.keys.metaAppSecretSaved;
+  const start = async (business: Business) => {
+    setBusy(business);
+    try {
+      const { url } = await api<{ url: string }>("/integrations/instagram/start", { method: "POST", body: { origin: site, business } });
+      window.location.href = url;
+    } catch (e) {
+      toast(`Couldn't start — ${(e as Error).message}`);
+      setBusy(undefined);
+    }
+  };
+  const disconnect = async (business: Business, username: string) => {
+    const sure = await confirmDialog({ title: `Disconnect @${username}?`, body: `New ${BUSINESS_LABEL[business]} DMs stop arriving. Conversations already in Inbox stay.`, confirm: "Disconnect" });
+    if (!sure) return;
+    try {
+      await api("/integrations/instagram/disconnect", { method: "POST", body: { business } });
+      toast(`@${username} disconnected`);
+      onChanged();
+    } catch (e) {
+      toast(`Couldn't disconnect — ${(e as Error).message}`);
+    }
+  };
   return (
     <div className="mt-4">
       <p className="t-meta m-0 mb-3 text-ink-3">For your Meta Business portfolio admin · about 30 minutes. Tick each step as you finish it — progress is saved for everyone.</p>
@@ -390,26 +420,30 @@ export function MetaSetup({ state, connected }: { state: SetupState; connected: 
           { key: "metaAppSecret", label: "Meta App secret", secret: true, placeholder: "From App settings → Basic" },
         ]}
       />
-      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-line p-4">
-        <p className="t-dense m-0 min-w-0 flex-1 text-ink-2">
-          {connected ? "Instagram is connected. Reconnect if you change the app's keys or Meta asks you to sign in again." : ready ? "All set — sign in as your Instagram Business account to connect it." : "Save all three keys above, then connect."}
+      {/* One account per business: its DMs become that business's leads, and replies go out from it. */}
+      <div className="mt-4 rounded-panel border border-line">
+        {BUSINESSES.map((b) => {
+          const acct = accounts.find((a) => a.business === b);
+          return (
+            <div key={b} className="flex flex-wrap items-center gap-3 border-b border-line p-4">
+              <BusinessIcon business={b} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="t-dense m-0 font-medium">{BUSINESS_LABEL[b]}</p>
+                <p className="t-meta m-0 text-ink-3">
+                  {acct ? `@${acct.username} · DMs become ${BUSINESS_LABEL[b]} leads` : ready ? "Not connected" : "Save all three keys above, then connect."}
+                  {acct?.refreshError && <span className="text-warn"> · couldn't renew access ({acct.refreshError}) — reconnect</span>}
+                </p>
+              </div>
+              <Button size="sm" variant={acct ? "outline" : "ink"} disabled={!ready || !!busy || IS_DEMO} onClick={() => void start(b)}>
+                {busy === b ? "Opening Instagram…" : acct ? "Reconnect" : "Connect"}
+              </Button>
+              {acct && <Button size="sm" variant="ghost" disabled={IS_DEMO} onClick={() => void disconnect(b, acct.username)}>Disconnect</Button>}
+            </div>
+          );
+        })}
+        <p className="t-meta m-0 p-4 text-ink-3">
+          Instagram signs in whichever account your browser is logged into. Before connecting, sign out of Instagram (or use a private window) and sign in as the account for that business. The CRM refuses the wrong account instead of switching it.
         </p>
-        <Button
-          variant="ink"
-          disabled={!ready || busy || IS_DEMO}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const { url } = await api<{ url: string }>("/integrations/instagram/start", { method: "POST", body: { origin: site } });
-              window.location.href = url;
-            } catch (e) {
-              toast(`Couldn't start — ${(e as Error).message}`);
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? "Opening Instagram…" : connected ? "Reconnect Instagram" : "Connect Instagram"}
-        </Button>
       </div>
     </div>
   );
@@ -443,7 +477,8 @@ export function WhatsAppSetup({ state, connected }: { state: SetupState; connect
         keys={state.keys}
         onSaved={state.setKeys}
         fields={[
-          { key: "whatsappPhoneNumberId", label: "Phone number ID", placeholder: "From WhatsApp → API Setup" },
+          { key: "whatsappPhoneNumberId", label: "Photography phone number ID", placeholder: "From WhatsApp → API Setup" },
+          { key: "whatsappMarketingPhoneNumberId", label: "Marketing (Pinnacle) phone number ID", placeholder: "Pinnacle's own number, if it has one" },
           { key: "whatsappToken", label: "Permanent access token", secret: true, placeholder: "Starts with EA…" },
           { key: "metaAppSecret", label: "Meta App secret (webhook signatures)", secret: true, placeholder: "From App settings → Basic" },
           { key: "whatsappReminderTemplate", label: "Approved reminder template", placeholder: "payment_reminder" },

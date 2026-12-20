@@ -292,7 +292,6 @@ export function IntegrationsRoute() {
         const l = live.find((x) => x.channel === c.channel);
         return l ? { ...l, connected: true } : { ...c, connected: false };
       });
-  const [confirmDisconnect, setConfirmDisconnect] = useState<Channel>();
   // Full status (connected Google accounts etc.); the sidebar's summary in the store is refreshed with it.
   const [status, setStatus] = useState<IntegrationStatus>();
   const refresh = async () => {
@@ -306,8 +305,12 @@ export function IntegrationsRoute() {
   // Coming back from Instagram sign-in: say how it went once.
   useEffect(() => {
     const result = params.get("instagram");
-    if (result === "connected") toast("Instagram connected — new DMs will appear in Inbox");
+    const who = params.get("detail") ?? "That account";
+    if (result === "connected") toast(`Connected ${params.get("detail") ?? "Instagram"} — new DMs will appear in Inbox`);
     else if (result === "cancelled") toast("Instagram sign-in was cancelled");
+    // Instagram signs in whichever account the browser is on; these keep a business's DMs from being re-pointed.
+    else if (result === "in-use") toast(`${who} is already connected for the other business. Sign out of Instagram (or use a private window), then sign in as the right account.`);
+    else if (result === "wrong-account") toast(`${who} isn't the account connected for this business — nothing changed. To switch accounts, Disconnect it first.`);
     else if (result) toast("Couldn't connect Instagram — check the three keys and the redirect URI, then try again");
     const google = params.get("google");
     if (google === "connected") toast(`Connected ${params.get("detail") ?? "Google"} — new emails and bookings will appear in Inbox`);
@@ -346,23 +349,14 @@ export function IntegrationsRoute() {
                   {c.connected && c.note && <p className="t-meta m-0 mt-2 rounded-control bg-warn-wash px-3 py-2 text-warn">{c.note}</p>}
                 </div>
                 <div className="flex gap-2">
-                  {c.connected && !IS_DEMO && kind === "google" ? (
-                    <Button size="sm" variant={c.status === "warn" ? "ink" : "outline"} aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : c.channel)}>
-                      {expanded ? "Hide" : "Manage accounts"}
-                    </Button>
-                    ) : c.connected && (kind === "whatsapp" || kind === "leadads") ? (
-                    isAdmin && <Button size="sm" variant="outline" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : c.channel)}>{expanded ? "Hide" : "Manage"}</Button>
-                  ) : c.connected && !IS_DEMO ? (
-                    isAdmin && (
-                      <>
-                        <Button size="sm" variant={c.status === "warn" ? "ink" : "outline"} aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : c.channel)}>
-                          <RefreshCw strokeWidth={1.5} /> {expanded ? "Hide" : "Reconnect"}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setConfirmDisconnect(c.channel)}>
-                          <Unplug strokeWidth={1.5} /> Disconnect
-                        </Button>
-                      </>
+                  {c.connected && !IS_DEMO && (kind === "google" || kind === "meta") ? (
+                    (kind === "google" || isAdmin) && (
+                      <Button size="sm" variant={c.status === "warn" ? "ink" : "outline"} aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : c.channel)}>
+                        {expanded ? "Hide" : "Manage accounts"}
+                      </Button>
                     )
+                  ) : c.connected && (kind === "whatsapp" || kind === "leadads") ? (
+                    isAdmin && <Button size="sm" variant="outline" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : c.channel)}>{expanded ? "Hide" : "Manage"}</Button>
                   ) : c.connected ? (
                     <>
                       <Button size="sm" variant={c.status === "warn" ? "ink" : "outline"} onClick={() => { update(c.channel, { status: "ok", note: undefined, lastEventMin: 0 }); toast(`${CHANNEL_LABEL[c.channel]} re-authorised`); }}>
@@ -384,32 +378,9 @@ export function IntegrationsRoute() {
                 </div>
               </div>
               {expanded && kind === "google" && (isAdmin ? <GoogleSetup state={setup} status={status} onChanged={() => void refresh()} /> : <GoogleAccounts status={status} onChanged={() => void refresh()} />)}
-              {expanded && kind === "meta" && <MetaSetup state={setup} connected={c.connected} />}
+              {expanded && kind === "meta" && <MetaSetup state={setup} accounts={status?.instagram.accounts ?? []} onChanged={() => void refresh()} />}
               {expanded && kind === "whatsapp" && <WhatsAppSetup state={setup} connected={c.connected} />}
               {expanded && kind === "leadads" && <LeadAdsSetup state={setup} connected={c.connected} pageName={status?.leadads?.pageName} onChanged={() => void refresh()} />}
-              {confirmDisconnect === c.channel && c.channel === "instagram" && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-card bg-risk-wash px-4 py-3">
-                  <p className="t-dense m-0 flex-1">Disconnect {CHANNEL_LABEL[c.channel]}? New messages stop arriving. Conversations already in Inbox stay.</p>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmDisconnect(undefined)}>Keep</Button>
-                  <Button
-                    size="sm"
-                    variant="ink"
-                    className="bg-risk hover:bg-risk/90"
-                    onClick={async () => {
-                      try {
-                        await api("/integrations/instagram/disconnect", { method: "POST" });
-                        useCrm.setState({ channels: channelsFrom(await api<IntegrationStatus>("/integrations")) });
-                        toast(`${CHANNEL_LABEL[c.channel]} disconnected`);
-                      } catch (e) {
-                        toast(`Couldn't disconnect — ${(e as Error).message}`);
-                      }
-                      setConfirmDisconnect(undefined);
-                    }}
-                  >
-                    Disconnect
-                  </Button>
-                </div>
-              )}
               {c.channel === "web" && (
                 <div className="mt-3 flex flex-col gap-2 rounded-card bg-sunken p-3">
                   <p className="t-meta m-0 text-ink-2">Your enquiry form lives at the address below — point the website's “Contact” or “Enquire” button to it, or embed it with the code. Each enquiry arrives in Inbox as a routed lead. Add <code>?business=marketing</code> to open on the marketing form.</p>

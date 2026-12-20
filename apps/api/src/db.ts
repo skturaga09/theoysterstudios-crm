@@ -1,4 +1,4 @@
-import { MongoClient, type Db, type IndexDescription } from "mongodb";
+import { MongoClient, MongoServerError, ObjectId, type Db, type IndexDescription } from "mongodb";
 
 /** Documents keep the web app's string ids as `_id`, so API responses match `apps/web/src/data/types.ts`. */
 export type Doc = { _id: string } & Record<string, unknown>;
@@ -50,4 +50,41 @@ export async function ensureIndexes(db: Db) {
       await Promise.all(specs.filter((s) => !have.has(JSON.stringify(s.key))).map(({ key, ...opts }) => col.createIndex(key, opts)));
     }),
   );
+}
+
+/**
+ * Stores one incoming webhook message exactly once: marks it seen, then adds it to the person's conversation, or
+ * opens one with `open()`. A new person's first two messages arriving together land in the same conversation, and
+ * if storing fails the seen mark is removed so Meta's retry can store it. False = already stored.
+ */
+export async function storeMessage(
+  db: Db,
+  seenId: string,
+  key: { channel: string; externalId: string },
+  message: Record<string, unknown>,
+  set: Record<string, unknown>,
+  open: () => Promise<Record<string, unknown>>,
+) {
+  const seen = db.collection<{ _id: string; at: string }>("seenMessages");
+  try {
+    await seen.insertOne({ _id: seenId, at: new Date().toISOString() });
+  } catch (e) {
+    if (e instanceof MongoServerError && e.code === 11000) return false;
+    throw e;
+  }
+  const conversations = db.collection<Doc>("conversations");
+  const push = () => conversations.updateOne(key, { $push: { messages: message } as never, $set: set });
+  try {
+    if ((await push()).matchedCount) return true;
+    try {
+      await conversations.insertOne({ _id: new ObjectId().toHexString(), ...key, ...(await open()), messages: [message] });
+    } catch (e) {
+      if (!(e instanceof MongoServerError && e.code === 11000)) throw e;
+      await push(); // their other message opened the conversation a moment ago
+    }
+    return true;
+  } catch (e) {
+    await seen.deleteOne({ _id: seenId });
+    throw e;
+  }
 }

@@ -1,15 +1,18 @@
 import { api } from "../lib/api";
 import { useCrm } from "./store";
-import type { FinanceSettings, Pipelines, RoutingRule, Templates } from "@pinnacle/shared";
+import { BUSINESS_SHORT, type Business, type FinanceSettings, type Pipelines, type RoutingRule, type Templates } from "@pinnacle/shared";
 import type { ChannelStatus } from "./seed";
 import type { Workspace } from "@pinnacle/shared/schemas";
 import type { Activity, Company, Contact, Conversation, CreditNote, Deal, Expense, Invoice, Member, Project, Quote, Task } from "./types";
 
+export type InstagramAccountStatus = { business: Business; username: string; lastEventAt?: string; tokenExpiresAt?: string; connectedAt?: string; refreshError?: string };
 export type GoogleAccountStatus = { email: string; connectedBy: string; connectedAt: string; lastSyncAt?: string; error?: string };
 export type IntegrationStatus = {
-  instagram: { connected: boolean; username?: string; lastEventAt?: string; tokenExpiresAt?: string; connectedAt?: string };
+  /** One account per business (TheOysterStudios → Photography, Pinnacle → Marketing). */
+  instagram: { connected: boolean; accounts: InstagramAccountStatus[] };
   razorpay: { ready: boolean; webhook: boolean };
-  whatsapp: { connected: boolean; lastEventAt?: string };
+  /** `marketing` = Pinnacle's own number is saved too. */
+  whatsapp: { connected: boolean; marketing?: boolean; lastEventAt?: string };
   leadads?: { connected: boolean; pageName?: string; connectedAt?: string; lastEventAt?: string };
   /** `ready` = an admin has saved the Google keys, so people can connect their accounts. */
   google: { ready: boolean; accounts: GoogleAccountStatus[] };
@@ -27,19 +30,21 @@ export function channelsFrom(s: IntegrationStatus): ChannelStatus[] {
     const base = { status: broken ? ("warn" as const) : ("ok" as const), lastEventMin: minsAgo(latest), account, note: broken ? `${broken.email}: ${broken.error}` : undefined };
     out.push({ channel: "gmail", label: "Gmail", ...base }, { channel: "calendar", label: "Calendar", ...base });
   }
-  const ig = s.instagram;
-  if (ig.connected) {
-    const expiring = ig.tokenExpiresAt && +new Date(ig.tokenExpiresAt) - Date.now() < 7 * 86_400_000;
+  const igs = s.instagram.accounts ?? [];
+  if (igs.length) {
+    const lapsing = (a: InstagramAccountStatus) => !!a.tokenExpiresAt && +new Date(a.tokenExpiresAt) - Date.now() < 7 * 86_400_000;
+    const trouble = igs.find((a) => a.refreshError || lapsing(a));
+    const latest = igs.map((a) => a.lastEventAt).filter(Boolean).sort().at(-1);
     out.push({
       channel: "instagram",
       label: "Instagram",
-      status: expiring ? "warn" : "ok",
-      lastEventMin: minsAgo(ig.lastEventAt ?? ig.connectedAt),
-      waiting: !ig.lastEventAt,
-      account: `@${ig.username}`,
-      note: expiring
-        ? "Instagram's access is about to lapse. Click Reconnect to renew it."
-        : !ig.lastEventAt
+      status: trouble ? "warn" : "ok",
+      lastEventMin: minsAgo(latest ?? igs.map((a) => a.connectedAt).sort().at(-1)),
+      waiting: !latest,
+      account: igs.map((a) => `@${a.username} (${BUSINESS_SHORT[a.business]})`).join(" · "),
+      note: trouble
+        ? `@${trouble.username}: ${trouble.tokenExpiresAt && +new Date(trouble.tokenExpiresAt) < Date.now() ? "Instagram's access has lapsed" : lapsing(trouble) ? "Instagram's access is about to lapse" : `couldn't renew Instagram's access (${trouble.refreshError})`}. Open Manage accounts and click Reconnect on it.`
+        : !latest
           ? "No DMs have reached the CRM yet. In your Meta app: Configure webhooks → Verify and save with this CRM's callback URL and verify token, turn on the messages field, and switch the app to Live. In Instagram: Message controls → Connected tools → Allow access to messages. Test from a different Instagram account."
           : undefined,
     });
@@ -56,7 +61,7 @@ export function channelsFrom(s: IntegrationStatus): ChannelStatus[] {
     });
   }
   if (s.whatsapp.connected) {
-    out.push({ channel: "whatsapp", label: "WhatsApp", status: "ok", lastEventMin: minsAgo(s.whatsapp.lastEventAt), waiting: !s.whatsapp.lastEventAt, account: "WhatsApp Cloud API" });
+    out.push({ channel: "whatsapp", label: "WhatsApp", status: "ok", lastEventMin: minsAgo(s.whatsapp.lastEventAt), waiting: !s.whatsapp.lastEventAt, account: s.whatsapp.marketing ? "Photography and Marketing numbers" : "WhatsApp Cloud API" });
   }
   return out;
 }

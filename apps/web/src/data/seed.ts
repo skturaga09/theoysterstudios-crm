@@ -130,7 +130,7 @@ const m = (dir: "in" | "out", body: string, atIso: string, authorId?: string) =>
 
 export const CONVERSATIONS: Conversation[] = [
   {
-    id: "cv-ishaan", channel: "instagram", name: "Ishaan Mehta", handle: "@pressedbyishaan", city: "Mumbai", company: "Pressed Juice Co.",
+    id: "cv-ishaan", channel: "instagram", business: "marketing", igAccount: { id: "17841400000000002", username: "pinnacle" }, name: "Ishaan Mehta", handle: "@pressedbyishaan", city: "Mumbai", company: "Pressed Juice Co.",
     unread: true, lastMessageAt: ago(26),
     extracted: { intent: "quote", service: "Packaging · 6 SKUs", estValuePaise: lakh(4.5), city: "Mumbai", suggestedOwnerId: "ak", confidence: 0.82 },
     messages: [
@@ -185,7 +185,7 @@ export const CONVERSATIONS: Conversation[] = [
     ],
   },
   {
-    id: "cv-sana", channel: "instagram", name: "Sana Qureshi", handle: "@sana.creates", city: "Lucknow",
+    id: "cv-sana", channel: "instagram", business: "photography", igAccount: { id: "17841400000000001", username: "theoysterstudios" }, name: "Sana Qureshi", handle: "@sana.creates", city: "Lucknow",
     unread: false, lastMessageAt: ago(60 * 26),
     extracted: { intent: "question", service: "Influencer shoot", estValuePaise: lakh(0.8), city: "Lucknow", suggestedOwnerId: "ak", confidence: 0.35 },
     messages: [m("in", "love your reels for Lumen!! do you guys do influencer shoots too?", ago(60 * 26))],
@@ -333,7 +333,7 @@ export type ChannelStatus = {
 export const CHANNEL_STATUS: ChannelStatus[] = [
   { channel: "gmail", label: "Gmail", status: "ok", lastEventMin: 1, account: "hello@theoysterstudios.in" },
   { channel: "calendar", label: "Calendar", status: "ok", lastEventMin: 4, account: "hello@theoysterstudios.in" },
-  { channel: "instagram", label: "Instagram", status: "ok", lastEventMin: 2, account: "@theoysterstudios" },
+  { channel: "instagram", label: "Instagram", status: "ok", lastEventMin: 2, account: "@theoysterstudios (Photography) · @pinnacle (Marketing)" },
   { channel: "facebook", label: "Lead Ads", status: "warn", lastEventMin: 180, account: "The Oyster Studios (Page)", note: "Page token expires in 6 days. Re-authorise to keep receiving leads." },
   { channel: "whatsapp", label: "WhatsApp", status: "ok", lastEventMin: 1, account: "+91 80 4718 2200" },
   { channel: "web", label: "Website", status: "ok", lastEventMin: 12, account: "theoysterstudios.in/contact" },

@@ -4,6 +4,7 @@ import { MongoServerError, ObjectId, type Db, type Filter, type MongoClient, typ
 import { z, ZodError, type ZodType } from "zod";
 import {
   AddMemberSchema,
+  BusinessSchema,
   CreateCompanySchema,
   CreateContactSchema,
   CreateDealSchema,
@@ -54,7 +55,7 @@ import { nameFromEmail, SUPPORT_MEMBER, type Member, type Verify } from "./auth"
 import type { Doc } from "./db";
 import { notify, type Notification, type NotificationPreferencesDoc } from "./notifications";
 import { createPaymentLink, handleRazorpayWebhook, validRazorpaySignature, type RazorpayKeys } from "./razorpay";
-import { handleWhatsAppWebhook, sendReminder, sendText, type WhatsAppKeys } from "./whatsapp";
+import { handleWhatsAppWebhook, sendReminder, sendText, waFrom, waNumberFor, type WhatsAppKeys } from "./whatsapp";
 import { feedFor, toIcs } from "./calendar";
 import { portalView, type PortalLink } from "./portal";
 import { deletePhoto, fromDataUrl, savePhoto, type Photo } from "./photos";
@@ -62,7 +63,7 @@ import { deleteStaffFiles, readStaffFile, saveStaffFile, type StaffFile } from "
 import { connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
 import { createCreditNote, createInvoice, financialYear, nextNumber } from "./invoices";
 import { createDriveFolder, shareWithDomain, exchangeGoogleCode, googleAccessToken, googleAuthorizeUrl, revokeGoogle, scheduleMeet, syncGoogle, type CalendarEvent, type GoogleAccount } from "./google";
-import { sendInstagram, authorizeUrl, exchangeCode, handleWebhook, newVerifyToken, subscribeMessages, validSignature, type Fetch, type InstagramIntegration, type SetupKeys } from "./instagram";
+import { IG_DOC, sendInstagram, authorizeUrl, exchangeCode, handleWebhook, newVerifyToken, subscribeMessages, validSignature, type Fetch, type InstagramIntegration, type SetupKeys } from "./instagram";
 
 /** `_id` → `id`, matching the web app's types. */
 const out = ({ _id, ...rest }: { _id: string } & object) => ({ id: _id, ...rest });
@@ -261,6 +262,7 @@ export function buildApp({
     razorpayKeySecretSaved: !!k?.razorpayKeySecret,
     razorpayWebhookSecretSaved: !!k?.razorpayWebhookSecret,
     whatsappPhoneNumberId: String(k?.whatsappPhoneNumberId ?? ""),
+    whatsappMarketingPhoneNumberId: String(k?.whatsappMarketingPhoneNumberId ?? ""),
     whatsappTokenSaved: !!k?.whatsappToken,
     whatsappReminderTemplate: String(k?.whatsappReminderTemplate ?? ""),
     whatsappTemplateLanguage: String(k?.whatsappTemplateLanguage ?? ""),
@@ -284,17 +286,20 @@ export function buildApp({
   const googleAccounts = db.collection<GoogleAccount>("googleAccounts");
   /** Status of each channel, for the Integrations page and the sidebar. Never includes tokens. */
   app.get("/integrations", async () => {
-    const ig = await integrations.findOne({ _id: "instagram" });
+    const igs = await integrations.find({ _id: { $in: Object.values(IG_DOC) } }).toArray();
     const keys = await getKeys();
     const accounts = await googleAccounts.find({}, { projection: { email: 1, connectedBy: 1, connectedAt: 1, lastSyncAt: 1, error: 1 } }).sort({ email: 1 }).toArray();
     return {
-      instagram: ig ? { connected: true, username: ig.username, lastEventAt: ig.lastEventAt, tokenExpiresAt: ig.tokenExpiresAt, connectedAt: ig.connectedAt } : { connected: false },
+      instagram: {
+        connected: igs.length > 0,
+        accounts: igs.map((ig) => ({ business: ig.business ?? "photography", username: ig.username, lastEventAt: ig.lastEventAt, tokenExpiresAt: ig.tokenExpiresAt, connectedAt: ig.connectedAt, refreshError: ig.refreshError })),
+      },
       razorpay: { ready: !!keys.razorpayKeyId && !!keys.razorpayKeySecret, webhook: !!keys.razorpayWebhookSecret },
       leadads: await (async () => {
         const la = await db.collection<LeadAdsIntegration>("integrations").findOne({ _id: "leadads" });
         return la ? { connected: true, pageName: la.pageName, connectedAt: la.connectedAt, lastEventAt: la.lastEventAt } : { connected: false };
       })(),
-      whatsapp: { connected: !!keys.whatsappPhoneNumberId && !!keys.whatsappToken, lastEventAt: (await db.collection<Doc>("integrations").findOne({ _id: "whatsapp" }))?.lastEventAt as string | undefined },
+      whatsapp: { connected: !!keys.whatsappPhoneNumberId && !!keys.whatsappToken, marketing: !!keys.whatsappMarketingPhoneNumberId && !!keys.whatsappToken, lastEventAt: (await db.collection<Doc>("integrations").findOne({ _id: "whatsapp" }))?.lastEventAt as string | undefined },
       google: { ready: !!(keys as { googleClientId?: string }).googleClientId && !!(keys as { googleClientSecret?: string }).googleClientSecret, accounts: accounts.map(({ _id: _, ...a }) => a) },
     };
   });
@@ -342,11 +347,13 @@ export function buildApp({
   /** Admins: check every connected account now instead of waiting for the next minute. */
   app.post("/integrations/google/sync", { preHandler: adminOnly }, async () => syncGoogle(db, f));
   app.post("/integrations/instagram/start", { preHandler: adminOnly }, async (req, reply) => {
-    const site = origin.parse((req.body as { origin?: unknown } | undefined)?.origin);
+    const body = (req.body ?? {}) as { origin?: unknown; business?: unknown };
+    const site = origin.parse(body.origin);
+    const business = BusinessSchema.default("photography").parse(body.business);
     const keys = await getKeys();
     if (!keys.instagramAppId || !keys.instagramAppSecret) return reply.code(409).send({ error: "Save the Instagram App ID and secret first" });
     const state = newVerifyToken();
-    await setupCol.insertOne({ _id: `oauth:${state}`, site, memberId: req.member._id, expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() });
+    await setupCol.insertOne({ _id: `oauth:${state}`, site, business, memberId: req.member._id, expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() });
     return { url: authorizeUrl(keys.instagramAppId, `${site}/api/integrations/instagram/callback`, state) };
   });
   /** Instagram sends the browser back here after sign-in. The one-time `state` proves the visit started in the CRM. */
@@ -354,26 +361,36 @@ export function buildApp({
     const q = z.object({ code: z.string().optional(), state: z.string().optional(), error_description: z.string().optional() }).parse(req.query);
     const pending = q.state ? await setupCol.findOneAndDelete({ _id: `oauth:${q.state}` }) : null;
     if (!pending || String(pending.expiresAt) < now()) return reply.code(400).type("text/plain").send("This sign-in link has expired. Go back to the CRM and click Connect Instagram again.");
-    const back = (status: string) => reply.redirect(`${pending.site}/settings/integrations?setup=meta&instagram=${encodeURIComponent(status)}`);
+    const back = (status: string, detail = "") =>
+      reply.redirect(`${pending.site}/settings/integrations?setup=meta&instagram=${encodeURIComponent(status)}${detail ? `&detail=${encodeURIComponent(detail)}` : ""}`);
     if (!q.code) return back(q.error_description ? "cancelled" : "error");
     try {
       const keys = await getKeys();
       const got = await exchangeCode(f, { instagramAppId: keys.instagramAppId!, instagramAppSecret: keys.instagramAppSecret! }, `${pending.site}/api/integrations/instagram/callback`, q.code);
+      const business = BusinessSchema.catch("photography").parse(pending.business);
+      // Instagram signs in whichever account the browser is on — refuse the wrong one rather than silently
+      // re-pointing a business's DMs (they'd be lost without an error).
+      const others = await integrations.find({ _id: { $in: Object.values(IG_DOC) } }).toArray();
+      const elsewhere = others.find((o) => o.igUserId === got.igUserId && o._id !== IG_DOC[business]);
+      if (elsewhere) return back("in-use", `@${got.username}`);
+      const current = others.find((o) => o._id === IG_DOC[business]);
+      if (current && current.igUserId !== got.igUserId) return back("wrong-account", `@${got.username}`);
       await subscribeMessages(f, got.token);
       const at = now();
       await integrations.replaceOne(
-        { _id: "instagram" },
-        { igUserId: got.igUserId, username: got.username, accessToken: got.token, tokenIssuedAt: at, tokenExpiresAt: new Date(Date.now() + got.expiresIn * 1000).toISOString(), connectedAt: at, connectedBy: String(pending.memberId) },
+        { _id: IG_DOC[business] },
+        { business, igUserId: got.igUserId, username: got.username, accessToken: got.token, tokenIssuedAt: at, tokenExpiresAt: new Date(Date.now() + got.expiresIn * 1000).toISOString(), connectedAt: at, connectedBy: String(pending.memberId) },
         { upsert: true },
       );
-      return back("connected");
+      return back("connected", `@${got.username}`);
     } catch (e) {
       app.log.error(e);
       return back("error");
     }
   });
-  app.post("/integrations/instagram/disconnect", { preHandler: adminOnly }, async () => {
-    await integrations.deleteOne({ _id: "instagram" });
+  app.post("/integrations/instagram/disconnect", { preHandler: adminOnly }, async (req) => {
+    const business = BusinessSchema.default("photography").parse((req.body as { business?: unknown } | undefined)?.business);
+    await integrations.deleteOne({ _id: IG_DOC[business] });
     return { connected: false };
   });
   /** Meta checks the address once ("subscribe" + our verify token) and then posts each new message, signed. */
@@ -600,12 +617,18 @@ export function buildApp({
     let id: string;
     try {
       if (c.channel === "whatsapp") {
-        if (!keys.whatsappPhoneNumberId || !keys.whatsappToken) return reply.code(409).send({ error: "WhatsApp isn't connected yet — set it up in Settings → Integrations" });
-        id = await sendText(f, keys, String(c.externalId), body);
+        // From the number the chat came in on (older chats: Photography's).
+        const from = waFrom(keys, c.waNumberId as string | undefined);
+        if (!from) return reply.code(409).send({ error: c.waNumberId ? "The WhatsApp number this chat came in on isn't set up any more — check Settings → Integrations" : "WhatsApp isn't connected yet — set it up in Settings → Integrations" });
+        id = await sendText(f, from, String(c.externalId).split(":").pop()!, body);
       } else if (c.channel === "instagram") {
-        const ig = await integrations.findOne({ _id: "instagram" });
-        if (!ig) return reply.code(409).send({ error: "Instagram isn't connected" });
+        // The account the chat came in on; chats from before there were two accounts are TheOysterStudios'.
+        const via = c.igAccount as { id: string; username: string } | undefined;
+        const ig = await integrations.findOne(via ? { igUserId: via.id } : { _id: IG_DOC.photography });
+        if (!ig) return reply.code(409).send({ error: via ? `@${via.username} isn't connected any more — reconnect it in Settings → Integrations` : "Instagram isn't connected" });
         id = await sendInstagram(f, ig.accessToken, String(c.externalId), body);
+        // Meta echoes our reply back through the webhook; mark it so it isn't stored a second time.
+        await db.collection("seenMessages").insertOne({ _id: `instagram:${id}`, at: now() } as never).catch(() => {});
       } else return reply.code(409).send({ error: "Reply to emails and bookings from Gmail or Calendar" });
     } catch (e) {
       return reply.code(502).send({ error: (e as Error).message });
@@ -1441,8 +1464,10 @@ export function buildApp({
   /** Sends a payment stage's reminder as the approved WhatsApp template, to the deal's contact. */
   app.post<{ Params: { id: string; item: string } }>("/deals/:id/schedule/:item/remind", async (req, reply) => {
     const keys = await getKeys();
-    if (!keys.whatsappPhoneNumberId || !keys.whatsappToken) return reply.code(409).send({ error: "WhatsApp isn't connected yet" });
     const deal = await db.collection<Doc>("deals").findOne({ _id: req.params.id });
+    // A Marketing deal's reminder goes from Pinnacle's number when it has one.
+    const from = waFrom(keys, waNumberFor(keys, deal?.business));
+    if (!from) return reply.code(409).send({ error: "WhatsApp isn't connected yet" });
     const item = ((deal?.schedule as { id: string; label: string; amountPaise: number; dueDate?: string; invoiceId?: string }[] | undefined) ?? []).find((m) => m.id === req.params.item);
     if (!deal || !item) return reply.code(404).send({ error: "Not found" });
     const sales = access(req, "sales");
@@ -1454,7 +1479,7 @@ export function buildApp({
     const studio = (await getWorkspace()).studioName;
     const due = item.dueDate ? new Date(`${item.dueDate}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "soon";
     try {
-      await sendReminder(f, keys, String(person.phone), [String(person.name).split(" ")[0] || "there", studio, `${item.label} for ${deal.title}`, formatFull(owed), due]);
+      await sendReminder(f, from, String(person.phone), [String(person.name).split(" ")[0] || "there", studio, `${item.label} for ${deal.title}`, formatFull(owed), due]);
     } catch (e) {
       return reply.code(502).send({ error: (e as Error).message });
     }

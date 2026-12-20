@@ -276,6 +276,7 @@ export const IntegrationKeysSchema = z.object({
   razorpayKeySecret: optionalField(z.string().regex(/^[A-Za-z0-9]{16,64}$/, "A Razorpay Key secret is letters and numbers")),
   razorpayWebhookSecret: optionalField(z.string().min(8, "Use at least 8 characters").max(200)),
   whatsappPhoneNumberId: optionalField(z.string().regex(/^\d{8,25}$/, "The Phone number ID is a long number (not the phone number itself)")),
+  whatsappMarketingPhoneNumberId: optionalField(z.string().regex(/^\d{8,25}$/, "The Phone number ID is a long number (not the phone number itself)")),
   whatsappToken: optionalField(z.string().regex(/^EA[A-Za-z0-9]{40,}$/, "A WhatsApp access token starts with EA")),
   whatsappReminderTemplate: optionalField(z.string().regex(/^[a-z0-9_]{1,100}$/, "Template names are lowercase letters, numbers and _")),
   whatsappTemplateLanguage: optionalField(z.string().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "A language code like en or en_US")),

@@ -12,7 +12,7 @@ import type { Conversation } from "./types";
 type Seed = Omit<Conversation, "lastMessageAt" | "messages" | "id"> & { body: string };
 const POOL: Seed[] = [
   {
-    channel: "instagram", name: "Aarav Sinha", handle: "@aarav.brews", city: "Bengaluru", company: "Third Wave Roasters", unread: true,
+    channel: "instagram", business: "marketing", igAccount: { id: "17841400000000002", username: "pinnacle" }, name: "Aarav Sinha", handle: "@aarav.brews", city: "Bengaluru", company: "Third Wave Roasters", unread: true,
     extracted: { intent: "quote", service: "Café rebrand + menu design", estValuePaise: lakh(5.5), city: "Bengaluru", suggestedOwnerId: "sr", confidence: 0.71 },
     body: "Hey! We're opening our 3rd café in Indiranagar and want to rebrand before that. Menus, signage, cups. Can you share a ballpark?",
   },

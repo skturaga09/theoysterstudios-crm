@@ -19,10 +19,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ME_ID } from "../../data/seed";
-import { defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign } from "../../data/store";
+import { defaultOwnerId, useAccess, useCrm, useCanAssign } from "../../data/store";
 import type { Conversation } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 import { AmountInput } from "../../components/amount-input";
+import { BusinessIcon } from "../../components/business-icon";
 import { api } from "../../lib/api";
 import { useCreateAction, useListNav, usePref } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
@@ -195,6 +196,7 @@ function ConvRow({ c, index, selected, active, onOpen }: { c: Conversation; inde
           <div className="flex items-center gap-2">
             <ChannelChip channel={c.channel} />
             <span className={cn("t-dense truncate", c.unread ? "font-semibold" : "font-medium")}>{c.name}</span>
+            {c.business && <BusinessIcon business={c.business} size="sm" />}
             <span className="ml-auto shrink-0 font-mono fs-11 text-ink-3">{fmtAgo(c.lastMessageAt)}</span>
           </div>
           <p className={cn("m-0 mt-1 line-clamp-2 fs-12.5", c.unread ? "text-ink-2" : "text-ink-3")}>{c.subject ? `${c.subject} — ` : ""}{last?.body}</p>
@@ -223,7 +225,8 @@ function Thread({ c }: { c: Conversation }) {
     service: c.extracted?.service ?? "",
     value: c.extracted ? rupeesText(c.extracted.estValuePaise) : "",
     city: c.extracted?.city ?? c.city,
-    business: c.business ?? defaultBusiness(),
+    // Leads from a channel shared by both businesses start undecided, so nobody files a Marketing lead as a wedding by default.
+    business: (c.business ?? "") as Business | "",
     // A Member converts leads to themselves. Otherwise lead routing decides first; then the suggested owner; then the default.
     ownerId: !isManager ? ME_ID :
       routeLead(s.routing, { channel: c.channel, city: c.extracted?.city ?? c.city, valuePaise: c.extracted?.estValuePaise }, (id) => s.members.some((m) => m.id === id)) ??
@@ -233,13 +236,15 @@ function Thread({ c }: { c: Conversation }) {
 
   const convert = async () => {
     const v = parseRupees(draft.value);
+    const business = draft.business;
+    if (!business) return void toast("Choose Photography or Marketing first");
     if (!draft.service.trim() || v === undefined) {
       toast("Add a service and an estimated value first");
       return;
     }
     setConverting(true);
     try {
-      const { deal, undo } = await s.convert(c.id, { service: draft.service.trim(), valuePaise: v, city: draft.city, ownerId: draft.ownerId, business: draft.business });
+      const { deal, undo } = await s.convert(c.id, { service: draft.service.trim(), valuePaise: v, city: draft.city, ownerId: draft.ownerId, business });
       toast(`Deal created in New · ${formatCompact(deal.valuePaise)}`, { action: { label: "Undo", onClick: undo } });
     } catch (e) {
       toast(`Couldn't create the deal — ${(e as Error).message}`);
@@ -260,6 +265,7 @@ function Thread({ c }: { c: Conversation }) {
           <p className="t-meta m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-3">
             <ChannelChip channel={c.channel} />
             <span className="font-mono fs-11.5">{c.handle}</span>
+            {c.igAccount && <span>to @{c.igAccount.username}</span>}
             <span>·</span>
             <span>{c.company ? `${c.company}, ` : ""}{c.city}</span>
           </p>
@@ -325,6 +331,7 @@ function Thread({ c }: { c: Conversation }) {
             <label className="flex flex-col gap-1">
               <span className="fs-11.5 text-ink-3">Business</span>
               <Select value={draft.business} onChange={(e) => setDraft({ ...draft, business: e.target.value as Business })} className="[&_select]:h-8">
+                {!draft.business && <option value="">Choose…</option>}
                 {BUSINESSES.map((b) => <option key={b} value={b}>{BUSINESS_SHORT[b]}</option>)}
               </Select>
             </label>
@@ -396,7 +403,7 @@ function Composer({ c }: { c: Conversation }) {
   const wa = c.channel === "whatsapp";
   const windowOpen = !wa || (!!c.windowExpiresAt && +new Date(c.windowExpiresAt) > now);
   const hoursLeft = c.windowExpiresAt ? Math.round((+new Date(c.windowExpiresAt) - now) / 3600_000) : 0;
-  const via = c.channel === "calendar" || c.channel === "web" ? "Gmail" : CHANNEL_LABEL[c.channel];
+  const via = c.channel === "calendar" || c.channel === "web" ? "Gmail" : c.igAccount ? `Instagram (@${c.igAccount.username})` : CHANNEL_LABEL[c.channel];
 
   if (c.channel === "facebook")
     return (

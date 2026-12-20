@@ -143,6 +143,8 @@ export type Message = { id: ID; direction: "in" | "out"; body: string; at: ISO; 
 export type Conversation = {
   /** Which of the two businesses it belongs to; unset = not decided yet (shown in every view). */
   business?: Business;
+  /** Instagram: which of the studio's accounts it came in on (replies go out from it). */
+  igAccount?: { id: string; username: string };
   id: ID;
   /** Their profile picture (Instagram), kept by the CRM; becomes the client card photo on conversion. */
   photo?: string;

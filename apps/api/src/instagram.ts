@@ -1,14 +1,14 @@
 /**
  * Instagram DMs through the client's own Meta app ("Instagram API with Instagram Login").
  * Sign-in uses the app's Instagram App ID / secret; webhooks are signed with an app secret (we accept either the
- * Instagram or the Meta app secret, since Meta's docs name both). Read-only: nothing is ever sent to Instagram.
+ * Instagram or the Meta app secret, since Meta's docs name both). Replies from the Inbox go out through the account the chat came in on.
  * Docs: developers.facebook.com/docs/instagram-platform (business-login, webhooks).
  */
 import { copyRemotePhoto } from "./photos";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { routeLead, type RoutingRule } from "@pinnacle/shared";
-import { MongoServerError, ObjectId, type Db } from "mongodb";
-import type { Doc } from "./db";
+import { routeLead, type Business, type RoutingRule } from "@pinnacle/shared";
+import type { Db } from "mongodb";
+import { storeMessage, type Doc } from "./db";
 
 export const IG_SCOPES = "instagram_business_basic,instagram_business_manage_messages";
 export type Fetch = typeof fetch;
@@ -16,9 +16,14 @@ export type Fetch = typeof fetch;
 /** The keys the client pastes in (Settings → Integrations → Instagram → Set up), plus our webhook verify token. */
 export type SetupKeys = { instagramAppId?: string; instagramAppSecret?: string; metaAppSecret?: string; webhookVerifyToken?: string };
 
-/** The connected account. The access token is server-only — never returned by the API. */
+/** One connected account per business: TheOysterStudios for Photography (the original doc), Pinnacle for Marketing. */
+export const IG_DOC: Record<Business, string> = { photography: "instagram", marketing: "instagram:marketing" };
+
+/** A connected account. The access token is server-only — never returned by the API. */
 export type InstagramIntegration = {
-  _id: "instagram";
+  _id: string;
+  /** Unset on the original doc = Photography. Its DMs become this business's leads. */
+  business?: Business;
   igUserId: string;
   username: string;
   accessToken: string;
@@ -27,12 +32,15 @@ export type InstagramIntegration = {
   connectedAt: string;
   connectedBy: string;
   lastEventAt?: string;
+  /** Why the last daily token renewal failed; cleared when one works. */
+  refreshError?: string;
 };
 
 export const newVerifyToken = () => randomBytes(18).toString("base64url");
 
 export function authorizeUrl(appId: string, redirectUri: string, state: string) {
-  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: "code", scope: IG_SCOPES, state });
+  // force_reauth: ask which account to sign in with, instead of reusing whichever one the browser is on.
+  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: "code", scope: IG_SCOPES, state, force_reauth: "true" });
   return `https://www.instagram.com/oauth/authorize?${q}`;
 }
 
@@ -63,20 +71,32 @@ export async function subscribeMessages(f: Fetch, token: string) {
   await json(await f(`https://graph.instagram.com/me/subscribed_apps?${new URLSearchParams({ subscribed_fields: "messages", access_token: token })}`, { method: "POST" }));
 }
 
-/** 60-day tokens must be refreshed (allowed once a day or less often) before they lapse; run daily. */
+/** 60-day tokens must be refreshed (allowed once a day or less often) before they lapse; run daily for each account. */
 export async function refreshToken(db: Db, f: Fetch, now = new Date()) {
   const col = db.collection<InstagramIntegration>("integrations");
-  const ig = await col.findOne({ _id: "instagram" });
-  if (!ig) return "not-connected";
-  const ageHours = (+now - +new Date(ig.tokenIssuedAt)) / 3_600_000;
-  const daysLeft = (+new Date(ig.tokenExpiresAt) - +now) / 86_400_000;
-  if (ageHours < 24 || daysLeft > 30) return "not-due";
-  const res = await json(await f(`https://graph.instagram.com/refresh_access_token?${new URLSearchParams({ grant_type: "ig_refresh_token", access_token: ig.accessToken })}`));
-  await col.updateOne(
-    { _id: "instagram" },
-    { $set: { accessToken: String(res.access_token), tokenIssuedAt: now.toISOString(), tokenExpiresAt: new Date(+now + Number(res.expires_in ?? 5_184_000) * 1000).toISOString() } },
-  );
-  return "refreshed";
+  const out: Partial<Record<Business, string>> = {};
+  for (const ig of await col.find({ _id: { $in: Object.values(IG_DOC) } }).toArray()) {
+    const business = ig.business ?? "photography";
+    const ageHours = (+now - +new Date(ig.tokenIssuedAt)) / 3_600_000;
+    const daysLeft = (+new Date(ig.tokenExpiresAt) - +now) / 86_400_000;
+    if (ageHours < 24 || daysLeft > 30) {
+      out[business] = "not-due";
+      continue;
+    }
+    try {
+      const res = await json(await f(`https://graph.instagram.com/refresh_access_token?${new URLSearchParams({ grant_type: "ig_refresh_token", access_token: ig.accessToken })}`));
+      await col.updateOne(
+        { _id: ig._id },
+        { $set: { accessToken: String(res.access_token), tokenIssuedAt: now.toISOString(), tokenExpiresAt: new Date(+now + Number(res.expires_in ?? 5_184_000) * 1000).toISOString() }, $unset: { refreshError: "" } },
+      );
+      out[business] = "refreshed";
+    } catch (e) {
+      // One account failing mustn't stop the other renewing; the Integrations page shows the reason.
+      await col.updateOne({ _id: ig._id }, { $set: { refreshError: (e as Error).message } });
+      out[business] = `failed: ${(e as Error).message}`;
+    }
+  }
+  return Object.keys(out).length ? out : "not-connected";
 }
 
 /** `X-Hub-Signature-256: sha256=<hex>` over the raw body, checked against each saved secret in constant time. */
@@ -106,45 +126,28 @@ type WebhookPayload = { object?: string; entry?: { id?: string; time?: number; m
 export async function handleWebhook(db: Db, f: Fetch, payload: WebhookPayload) {
   if (payload.object !== "instagram") return { stored: 0 };
   const integrations = db.collection<InstagramIntegration>("integrations");
-  const ig = await integrations.findOne({ _id: "instagram" });
-  if (!ig) return { stored: 0 };
-  const conversations = db.collection<Doc>("conversations");
-  const seen = db.collection<{ _id: string; at: string }>("seenMessages");
+  const accounts = await integrations.find({ _id: { $in: Object.values(IG_DOC) } }).toArray();
+  const heard = new Set<string>();
   let stored = 0;
 
   for (const entry of payload.entry ?? []) {
-    if (entry.id !== ig.igUserId) continue; // only the connected account
+    const ig = accounts.find((a) => a.igUserId === entry.id); // only connected accounts
+    if (!ig) continue;
     for (const ev of entry.messaging ?? []) {
       const m = ev.message;
       if (!m?.mid || m.is_deleted) continue;
       const outgoing = !!m.is_echo;
       const person = outgoing ? ev.recipient?.id : ev.sender?.id;
       if (!person) continue;
-      try {
-        await seen.insertOne({ _id: `instagram:${m.mid}`, at: new Date().toISOString() });
-      } catch (e) {
-        if (e instanceof MongoServerError && e.code === 11000) continue; // already stored
-        throw e;
-      }
       const at = new Date(ev.timestamp ?? Date.now()).toISOString();
       const message = { id: m.mid, direction: outgoing ? "out" : "in", body: m.text ?? (m.attachments?.length ? "[Photo, video or attachment — open in Instagram]" : ""), at };
-
-      const existing = await conversations.findOne({ channel: "instagram", externalId: person });
-      if (existing) {
-        await conversations.updateOne(
-          { _id: existing._id },
-          { $push: { messages: message } as never, $set: { lastMessageAt: at, ...(!outgoing && { unread: true }) } },
-        );
-      } else {
+      const fresh = await storeMessage(db, `instagram:${m.mid}`, { channel: "instagram", externalId: person }, message, { lastMessageAt: at, ...(!outgoing && { unread: true }) }, async () => {
         const profile = await fetchProfile(f, ig.accessToken, person);
         // Their Instagram picture, kept as our own copy (Instagram's link expires) — it becomes the client card photo.
         const photo = profile.profilePic?.startsWith("https://") ? await copyRemotePhoto(db, f, profile.profilePic) : undefined;
         const rules = (await db.collection<{ _id: string; rules: RoutingRule[] }>("routing").findOne({ _id: "rules" }))?.rules ?? [];
         const active = new Set((await db.collection<Doc>("members").find({ status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((x) => x._id));
-        await conversations.insertOne({
-          _id: new ObjectId().toHexString(),
-          channel: "instagram",
-          externalId: person,
+        return {
           name: profile.name || (profile.username ? `@${profile.username}` : "Instagram user"),
           handle: profile.username ? `@${profile.username}` : "",
           ...(photo && { photo }),
@@ -152,14 +155,17 @@ export async function handleWebhook(db: Db, f: Fetch, payload: WebhookPayload) {
           unread: !outgoing,
           lastMessageAt: at,
           createdAt: at,
+          business: ig.business ?? "photography",
+          igAccount: { id: ig.igUserId, username: ig.username },
           assigneeId: routeLead(rules, { channel: "instagram" }, (id) => active.has(id)),
-          messages: [message],
-        });
-      }
+        };
+      });
+      if (!fresh) continue;
+      heard.add(ig._id);
       stored++;
     }
   }
-  if (stored) await integrations.updateOne({ _id: "instagram" }, { $set: { lastEventAt: new Date().toISOString() } });
+  if (heard.size) await integrations.updateMany({ _id: { $in: [...heard] } }, { $set: { lastEventAt: new Date().toISOString() } });
   return { stored };
 }
 

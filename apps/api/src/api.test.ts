@@ -17,15 +17,18 @@ const SUPPORT = "dev@gmail.com";
 /** Stand-in for Instagram's servers: records calls and answers like the real endpoints. */
 const igCalls: string[] = [];
 const sent: { url: string; body: Record<string, unknown> }[] = [];
+const igAuth: string[] = []; // which account's token each Instagram reply used
 const fakeInstagram: typeof fetch = async (input, init) => {
   const url = String(input);
   igCalls.push(`${init?.method ?? "GET"} ${url.split("?")[0]}`);
   const ok = (body: object) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-  if (url.startsWith("https://api.instagram.com/oauth/access_token")) return ok({ access_token: "short-token", user_id: 17841400000000001 });
-  if (url.startsWith("https://graph.instagram.com/access_token")) return ok({ access_token: "LONG-SECRET-TOKEN", token_type: "bearer", expires_in: 5184000 });
+  // Sign-in code "pin" is Pinnacle (the Marketing account); any other code is TheOysterStudios.
+  if (url.startsWith("https://api.instagram.com/oauth/access_token")) return String(init?.body).includes("code=pin") ? ok({ access_token: "short-pin", user_id: 1 }) : ok({ access_token: "short-token", user_id: 17841400000000001 });
+  if (url.startsWith("https://graph.instagram.com/access_token")) return ok({ access_token: url.includes("short-pin") ? "LONG-PIN" : "LONG-SECRET-TOKEN", token_type: "bearer", expires_in: 5184000 });
   if (url.startsWith("https://graph.instagram.com/refresh_access_token")) return ok({ access_token: "RENEWED-TOKEN", token_type: "bearer", expires_in: 5184000 });
   if (url.startsWith("https://graph.instagram.com/me/subscribed_apps")) return ok({ success: true });
-  if (url.startsWith("https://graph.instagram.com/me?")) return ok({ user_id: "17841400000000001", username: "theoysterstudios" });
+  if (url.startsWith("https://graph.instagram.com/me?")) return ok(url.includes("LONG-PIN") ? { user_id: "17841400000000002", username: "pinnacle" } : { user_id: "17841400000000001", username: "theoysterstudios" });
+  if (url.startsWith("https://graph.instagram.com/v21.0/me/messages")) igAuth.push(String((init?.headers as Record<string, string>).authorization));
   if (url.startsWith("https://graph.instagram.com/v21.0/me/messages")) return ok({ recipient_id: "x", message_id: `ig-out-${igCalls.length}` });
   if (url.startsWith("https://graph.instagram.com/")) return ok({ name: "Riya Mehta", username: "riya.m" }); // a DM sender's profile
   // Meta Lead Ads: the Page, its lead subscription, and one lead's answers.
@@ -315,11 +318,12 @@ describe("auth", () => {
     const state = u.searchParams.get("state")!;
     const back = await app.inject({ url: `/api/integrations/instagram/callback?code=abc&state=${state}` });
     expect(back.statusCode).toBe(302);
-    expect(back.headers.location).toBe("https://crm.example.com/settings/integrations?setup=meta&instagram=connected");
+    expect(back.headers.location).toBe("https://crm.example.com/settings/integrations?setup=meta&instagram=connected&detail=%40theoysterstudios");
+    expect(u.searchParams.get("force_reauth")).toBe("true");
     expect(igCalls).toContain("POST https://graph.instagram.com/me/subscribed_apps");
     expect((await app.inject({ url: `/api/integrations/instagram/callback?code=abc&state=${state}` })).statusCode).toBe(400); // state is one-time
     const status = (await call("GET", "/integrations")).json();
-    expect(status.instagram).toMatchObject({ connected: true, username: "theoysterstudios" });
+    expect(status.instagram).toMatchObject({ connected: true, accounts: [{ business: "photography", username: "theoysterstudios" }] });
     expect(JSON.stringify(status)).not.toContain("LONG-SECRET-TOKEN");
 
     // Lead routing: Instagram leads go to the admin.
@@ -341,7 +345,7 @@ describe("auth", () => {
     expect((await post(dm("m2", "Sure — sending details now", true), igSecret)).json()).toEqual({ stored: 1 }); // sent from Instagram, signed with the other secret
 
     const [conv] = (await call("GET", "/conversations")).json();
-    expect(conv).toMatchObject({ channel: "instagram", name: "Riya Mehta", handle: "@riya.m", assigneeId: meId, unread: true });
+    expect(conv).toMatchObject({ channel: "instagram", name: "Riya Mehta", handle: "@riya.m", assigneeId: meId, unread: true, business: "photography", igAccount: { username: "theoysterstudios" } });
     expect(conv.messages.map((m: { direction: string }) => m.direction)).toEqual(["in", "out"]);
     expect(conv.externalId).toBeUndefined();
     const replied = await call("POST", `/conversations/${conv.id}/reply`, { body: "Absolutely — what date do you need it?" });
@@ -356,10 +360,62 @@ describe("auth", () => {
     const col = deps.db.collection<{ _id: string; tokenIssuedAt: string; tokenExpiresAt: string; accessToken: string }>("integrations");
     const day = 86_400_000, now = new Date("2026-12-01T00:00:00Z");
     await col.updateOne({ _id: "instagram" }, { $set: { tokenIssuedAt: new Date(+now - 2 * day).toISOString(), tokenExpiresAt: new Date(+now + 50 * day).toISOString() } });
-    expect(await refreshToken(deps.db, fakeInstagram, now)).toBe("not-due"); // 50 days left
+    expect(await refreshToken(deps.db, fakeInstagram, now)).toEqual({ photography: "not-due" }); // 50 days left
     await col.updateOne({ _id: "instagram" }, { $set: { tokenExpiresAt: new Date(+now + 10 * day).toISOString() } });
-    expect(await refreshToken(deps.db, fakeInstagram, now)).toBe("refreshed");
+    expect(await refreshToken(deps.db, fakeInstagram, now)).toEqual({ photography: "refreshed" });
     expect((await col.findOne({ _id: "instagram" }))!.tokenIssuedAt).toBe(now.toISOString());
+  });
+
+  it("connects Pinnacle for Marketing next to TheOysterStudios: its DMs become Marketing leads and replies go out from it", async () => {
+    const metaSecret = "b".repeat(32), OYSTER = "17841400000000001", PIN = "17841400000000002";
+    const col = deps.db.collection<{ _id: string }>("integrations");
+    const before = await col.findOne({ _id: "instagram" });
+    const connect = async (business: string, code: string) => {
+      const { url } = (await call("POST", "/integrations/instagram/start", { origin: "https://crm.example.com", business })).json();
+      return (await app.inject({ url: `/api/integrations/instagram/callback?code=${code}&state=${new URL(url).searchParams.get("state")}` })).headers.location;
+    };
+    // The browser signed into the wrong account is refused instead of re-pointing a business's DMs.
+    expect(await connect("marketing", "abc")).toContain("instagram=in-use&detail=%40theoysterstudios");
+    expect(await connect("photography", "pin")).toContain("instagram=wrong-account&detail=%40pinnacle");
+    expect(await connect("marketing", "pin")).toContain("instagram=connected&detail=%40pinnacle");
+    expect(await col.findOne({ _id: "instagram" })).toEqual(before); // TheOysterStudios untouched
+    const { instagram } = (await call("GET", "/integrations")).json();
+    expect(instagram.accounts.map((a: { business: string; username: string }) => `${a.business} @${a.username}`).sort()).toEqual(["marketing @pinnacle", "photography @theoysterstudios"]);
+    expect(JSON.stringify(instagram)).not.toContain("LONG-PIN");
+
+    const post = (body: object) => {
+      const raw = JSON.stringify(body);
+      return app.inject({ method: "POST", url: "/api/integrations/instagram/webhook", payload: raw, headers: { "content-type": "application/json", "x-hub-signature-256": `sha256=${createHmac("sha256", metaSecret).update(raw).digest("hex")}` } });
+    };
+    const dm = (account: string, mid: string, person: string, echo = false) => ({
+      object: "instagram",
+      entry: [{ id: account, time: 1, messaging: [{ sender: { id: echo ? account : person }, recipient: { id: echo ? person : account }, timestamp: 1791900000000, message: { mid, text: "Hi, need a social media plan", ...(echo && { is_echo: true }) } }] }],
+    });
+    // Someone new sends two DMs at once: one conversation with both, not a lost message.
+    const both = await Promise.all([post(dm(PIN, "pin-1", "IGSID-ARJUN")), post(dm(PIN, "pin-2", "IGSID-ARJUN"))]);
+    expect(both.map((r) => r.json().stored)).toEqual([1, 1]);
+    expect((await post(dm(OYSTER, "oys-1", "IGSID-MEERA"))).json()).toEqual({ stored: 1 });
+    type Conv = { id: string; business?: string; igAccount?: { username: string }; messages: { id: string }[] };
+    const convs = (await call("GET", "/conversations")).json() as Conv[];
+    const arjun = convs.filter((c) => c.igAccount?.username === "pinnacle");
+    expect(arjun).toHaveLength(1);
+    expect(arjun[0]).toMatchObject({ business: "marketing" });
+    expect(arjun[0]!.messages).toHaveLength(2);
+    expect(convs.find((c) => c.messages.some((m) => m.id === "oys-1"))).toMatchObject({ business: "photography", igAccount: { username: "theoysterstudios" } });
+
+    // Replies go out from the account the chat came in on; chats from before (no account saved) use TheOysterStudios.
+    const r = (await call("POST", `/conversations/${arjun[0]!.id}/reply`, { body: "Happy to help!" })).json() as Conv;
+    expect(igAuth.at(-1)).toBe("Bearer LONG-PIN");
+    expect((await post(dm(PIN, r.messages.at(-1)!.id, "IGSID-ARJUN", true))).json()).toEqual({ stored: 0 }); // Meta's echo of our reply
+    await deps.db.collection("conversations").insertOne({ _id: "conv-old-ig", channel: "instagram", externalId: "IGSID-OLD", name: "Old chat", handle: "", city: "", unread: false, lastMessageAt: "2026-01-01T00:00:00.000Z", createdAt: "2026-01-01T00:00:00.000Z", messages: [] } as never);
+    expect((await call("POST", "/conversations/conv-old-ig/reply", { body: "Hello again" })).statusCode).toBe(200);
+    expect(igAuth.at(-1)).toBe("Bearer RENEWED-TOKEN");
+
+    // Disconnecting Pinnacle leaves TheOysterStudios working.
+    await call("POST", "/integrations/instagram/disconnect", { business: "marketing" });
+    expect(await col.findOne({ _id: "instagram" })).toBeTruthy();
+    expect((await post(dm(PIN, "pin-3", "IGSID-ARJUN"))).json()).toEqual({ stored: 0 });
+    expect((await call("POST", `/conversations/${arjun[0]!.id}/reply`, { body: "Still there?" })).json().error).toContain("@pinnacle isn't connected");
   });
 
   it("connects Google accounts and turns outside emails and new bookings into routed leads", async () => {
@@ -1051,6 +1107,25 @@ describe("api", () => {
     expect(tpl.to).toBe("919811122233");
     expect(tpl.template.name).toBe("payment_reminder");
     expect(tpl.template.components[0]!.parameters.map((p) => p.text)).toEqual(["Ishita", "The Oyster Studios", "Booking advance for Ishita & Kunal wedding", "₹1,18,000", "25 October 2026"]);
+
+    // Pinnacle's own number: its messages are Marketing leads, and replies and Marketing reminders go from it.
+    const PIN = "2098765432109";
+    await call("PUT", "/setup/keys", { whatsappMarketingPhoneNumberId: PIN });
+    expect((await call("GET", "/integrations")).json().whatsapp.marketing).toBe(true);
+    const toPin = JSON.parse(payload("wamid.P", "Need help with ads")) as { entry: { changes: { value: { metadata: { phone_number_id: string } } }[] }[] };
+    toPin.entry[0]!.changes[0]!.value.metadata.phone_number_id = PIN;
+    expect((await post(JSON.stringify(toPin))).json()).toEqual({ stored: 1 });
+    const chats = (await call("GET", "/conversations")).json().filter((c: { channel: string; name: string }) => c.channel === "whatsapp" && c.name === "Ishita");
+    expect(chats.map((c: { business?: string }) => c.business).sort()).toEqual(["marketing", "photography"]); // same person, a chat per number
+    const pinChat = chats.find((c: { business?: string }) => c.business === "marketing");
+    expect((await call("POST", `/conversations/${pinChat.id}/reply`, { body: "Sure!" })).statusCode).toBe(200);
+    expect(sent.at(-1)).toMatchObject({ url: `https://graph.facebook.com/v23.0/${PIN}/messages`, body: { to: "919811122233" } });
+    const md = (await call("POST", "/deals", { title: "Ishita boutique ads", companyId: co.id, contactId: ct.id, valuePaise: 1, closeAt: "2027-01-01T00:00:00+05:30", ownerId: "sr", channel: "whatsapp", business: "marketing", stage: "won" })).json();
+    await call("PUT", `/deals/${md.id}/schedule`, { schedule: [{ id: "m1", label: "January retainer", amountPaise: 50_000_00, dueDate: "2027-01-05" }] });
+    expect((await call("POST", `/deals/${md.id}/schedule/m1/remind`)).json()).toEqual({ ok: true });
+    expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${PIN}/messages`);
+    expect((await call("POST", `/deals/${d.id}/schedule/m1/remind`)).json()).toEqual({ ok: true }); // the wedding still from Photography's
+    expect(sent.at(-1)!.url).toBe(`https://graph.facebook.com/v23.0/${keys.whatsappPhoneNumberId}/messages`);
   });
 
   it("creates Razorpay payment links for invoices and records the payment when it's paid", async () => {
