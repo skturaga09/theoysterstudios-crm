@@ -114,7 +114,7 @@ export function PostProductionRoute() {
             </Select>
             <span className="t-meta text-ink-3">{rows.length} {rows.length === 1 ? "video" : "videos"}</span>
           </div>
-          <div className="overflow-x-auto rounded-[16px] border border-line bg-surface">
+          <div className="relative overflow-x-auto rounded-[16px] border border-line bg-surface">
             <table className="w-full min-w-[1060px] border-collapse">
               <thead className="border-b border-line bg-sunken/50">
                 <tr>

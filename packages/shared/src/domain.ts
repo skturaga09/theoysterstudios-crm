@@ -139,6 +139,10 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   app: Object.fromEntries(NOTIFICATION_KINDS.map((kind) => [kind, true])) as Record<NotificationKind, boolean>,
 };
 
+/* ---------- Sticky notes ---------- */
+export const NOTE_COLORS = ["yellow", "pink", "blue", "green", "purple"] as const;
+export type NoteColor = (typeof NOTE_COLORS)[number];
+
 /* ---------- Projects ---------- */
 /** "pending" = waiting on someone else (the client, a shoot, footage); still open work. */
 export const TASK_STATUSES = ["todo", "in_progress", "review", "pending", "done"] as const;

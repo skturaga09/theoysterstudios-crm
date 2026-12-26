@@ -348,7 +348,8 @@ export function LeadFlow() {
         {legend}
       </p>
 
-      <table className="sr-only">
+      {/* A table ignores the 1px width of sr-only and would widen the page on phones, so its wrapper is hidden instead. */}
+      <div className="sr-only"><table>
         <caption>Leads by channel and current stage</caption>
         <thead>
           <tr>
@@ -364,7 +365,7 @@ export function LeadFlow() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }

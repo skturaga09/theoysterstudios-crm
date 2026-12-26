@@ -24,6 +24,8 @@ import {
   UpdateMemberSchema,
   NotificationPreferencesSchema,
   UpdateTaskSchema,
+  NoteSchema,
+  UpdateNoteSchema,
   IntegrationKeysSchema,
   UpdateConversationSchema,
   SetupProgressSchema,
@@ -156,7 +158,7 @@ export function buildApp({
    * the team list. Checked per request, so removing someone cuts access immediately.
    */
   /** Everything an editor's login can reach; any other address, today's or a future one, is refused. */
-  const EDITOR_MAY = [/^GET \/(me|workspace|members|companies|content|notifications)$/, /^PATCH \/content\/[\w-]+$/, /^POST \/notifications\/read$/];
+  const EDITOR_MAY = [/^GET \/(me|workspace|members|companies|content|notifications)$/, /^PATCH \/content\/[\w-]+$/, /^POST \/notifications\/read$/, /^(GET|POST) \/notes$/, /^(PATCH|DELETE) \/notes\/[\w-]+$/];
   const isEditor = (req: FastifyRequest) => req.member.role === "editor";
   const isPm = (req: FastifyRequest) => req.member.role === "pm";
   const isMarketer = (req: FastifyRequest) => req.member.role === "marketer";
@@ -1348,6 +1350,24 @@ export function buildApp({
     const next = NotificationPreferencesSchema.parse(req.body);
     await notificationPreferences.updateOne({ _id: req.member._id }, { $set: next }, { upsert: true });
     return next;
+  });
+
+  /* ---------- Sticky notes (mine): every query is limited to the signed-in person, admins included ---------- */
+  // shortcut: no index on memberId, add one when there are thousands of notes (each index is slow to build on Firestore).
+  const notes = db.collection<Doc>("notes");
+  app.get("/notes", async (req) => (await notes.find({ memberId: req.member._id }).sort({ createdAt: -1 }).limit(200).toArray()).map(out));
+  app.post("/notes", async (req, reply) => {
+    const note = { _id: new ObjectId().toHexString(), ...NoteSchema.parse(req.body), memberId: req.member._id, createdAt: now() };
+    await notes.insertOne(note);
+    return reply.code(201).send(out(note));
+  });
+  app.patch<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
+    const saved = await notes.findOneAndUpdate({ _id: req.params.id, memberId: req.member._id }, { $set: { ...UpdateNoteSchema.parse(req.body), updatedAt: now() } }, { returnDocument: "after" });
+    return saved ? out(saved) : reply.code(404).send({ error: "Not found" });
+  });
+  app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
+    const { deletedCount } = await notes.deleteOne({ _id: req.params.id, memberId: req.member._id });
+    return deletedCount ? reply.code(204).send() : reply.code(404).send({ error: "Not found" });
   });
 
   /* ---------- Finance: packages, payment plans, quotations, schedules, expenses ---------- */

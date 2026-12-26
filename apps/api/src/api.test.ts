@@ -891,7 +891,7 @@ describe("api", () => {
     expect((await editor("DELETE", `/content/${video.id}`)).statusCode).toBe(403);
 
     // Everything else is refused, whatever it is: every address the app registers, tried with each method.
-    const allowed = new Set(["GET /me", "GET /workspace", "GET /members", "GET /companies", "GET /content", "GET /notifications", "PATCH /content/:id", "POST /notifications/read"]);
+    const allowed = new Set(["GET /me", "GET /workspace", "GET /members", "GET /companies", "GET /content", "GET /notifications", "PATCH /content/:id", "POST /notifications/read", "GET /notes", "POST /notes", "PATCH /notes/:id", "DELETE /notes/:id"]);
     const source = readFileSync(new URL("./app.ts", import.meta.url), "utf8");
     const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)(?:<[^(]*>)?\("([^"]+)"/g)].map((m) => `${m[1]!.toUpperCase()} ${m[2]}`);
     for (const [, name] of source.matchAll(/records\("([\w-]+)"/g)) routes.push(`GET /${name}`, `GET /${name}/:id`, `POST /${name}`, `PATCH /${name}/:id`, `DELETE /${name}/:id`);
@@ -1237,6 +1237,21 @@ describe("api", () => {
     expect((await call("GET", "/expenses", undefined, "ok:pat@gmail.com")).json()).toEqual([]); // Sales don't see costs
     expect((await call("POST", `/deals/${d.id}/schedule/m2/invoice`, undefined, "ok:pat@gmail.com")).statusCode).toBe(403);
     expect((await call("PUT", "/finance-settings", fin, "ok:pat@gmail.com")).statusCode).toBe(403);
+  });
+
+  it("keeps each person's sticky notes to themselves, editors and admins alike", async () => {
+    await call("POST", "/members", { email: "notes-ed@gmail.com", role: "editor" });
+    const ed = "ok:notes-ed@gmail.com";
+    const mine = (await call("POST", "/notes", { text: " Call the album printer ", color: "pink" }, ed)).json();
+    expect(mine).toMatchObject({ text: "Call the album printer", color: "pink", pinned: false });
+    expect((await call("GET", "/notes", undefined, ed)).json()).toHaveLength(1);
+    expect((await call("GET", "/notes")).json()).toEqual([]); // the admin doesn't see it…
+    expect((await call("PATCH", `/notes/${mine.id}`, { text: "changed" })).statusCode).toBe(404); // …or change it
+    expect((await call("DELETE", `/notes/${mine.id}`)).statusCode).toBe(404);
+    expect((await call("PATCH", `/notes/${mine.id}`, { pinned: true }, ed)).json()).toMatchObject({ text: "Call the album printer", color: "pink", pinned: true });
+    expect((await call("POST", "/notes", { text: "  " }, ed)).statusCode).toBe(400);
+    expect((await call("POST", "/notes", { text: "x", memberId: "sr" }, ed)).json().memberId).not.toBe("sr"); // can't be left for someone else
+    expect((await call("DELETE", `/notes/${mine.id}`, undefined, ed)).statusCode).toBe(204);
   });
 
   it("adds services to a confirmed booking (admins only) and starts a project for one confirmed without it", async () => {

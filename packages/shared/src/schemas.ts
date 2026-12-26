@@ -3,7 +3,7 @@
  * web bundle doesn't ship zod until forms need it (M1+).
  */
 import { z } from "zod";
-import { ACCOUNT_STATUSES, CLIENT_CATEGORIES, COLUMN_TYPES, CONTENT_STATUSES, CONTENT_TYPES, PAYMENT_STATUSES, APPROVALS, EXPENSE_CATEGORIES, BUSINESSES, CHANNELS, DELIVERABLE_STATUSES, HEALTHS, LEAD_STATUSES, NOTIFICATION_KINDS, PRIORITIES, PROJECT_STATUSES, ROLES, TASK_STATUSES } from "./domain";
+import { ACCOUNT_STATUSES, CLIENT_CATEGORIES, COLUMN_TYPES, CONTENT_STATUSES, CONTENT_TYPES, NOTE_COLORS, PAYMENT_STATUSES, APPROVALS, EXPENSE_CATEGORIES, BUSINESSES, CHANNELS, DELIVERABLE_STATUSES, HEALTHS, LEAD_STATUSES, NOTIFICATION_KINDS, PRIORITIES, PROJECT_STATUSES, ROLES, TASK_STATUSES } from "./domain";
 import { gstState, GSTIN_RE } from "./gst";
 
 /** A stage id from the deal's business pipeline (checked against it by the API). */
@@ -414,6 +414,9 @@ export const EnquirySchema = z.object({
   website: z.string().max(0).optional(),
 }).refine((x) => x.email || x.phone, { message: "Leave an email or a phone number so we can reply", path: ["email"] });
 
+/** One of a person's own sticky notes. */
+export const NoteSchema = z.object({ text: z.string().trim().min(1, "Write the note").max(2000), color: z.enum(NOTE_COLORS).default("yellow"), pinned: z.boolean().default(false) });
+export const UpdateNoteSchema = patchOf(NoteSchema);
 export const TaskCommentSchema = z.object({ body: z.string().trim().min(1, "Write a comment").max(2000) });
 
 const TemplateSchema = z.object({
