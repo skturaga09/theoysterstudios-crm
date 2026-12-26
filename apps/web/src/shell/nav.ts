@@ -3,6 +3,7 @@ import { useMe } from "../data/store";
 import {
   ArchiveRestore,
   BarChart3,
+  Bell,
   Building2,
   CalendarDays,
   CheckSquare,
@@ -26,6 +27,9 @@ import {
 export type CountKey = "inbox" | "pipeline" | "tasks" | "companies" | "marketing" | "contacts" | "invoices";
 export type NavItem = { to: string; label: string; icon: LucideIcon; count?: CountKey; shortcut?: string; /** Hidden from roles with no access to it. */ area?: Area; /** Only roles that can change this area (e.g. expenses: owners and Finance). */ edit?: boolean; /** Owners / admins only. */ admin?: boolean; /** Only these roles. */ roles?: Role[] };
 export type NavSection = { label?: string; items: NavItem[] };
+
+/** The studio's reports and settings aren't the project manager's; their own alerts and the playbook are (see app-shell). */
+const NOT_PM: Role[] = ["admin", "sales", "finance", "marketer", "crew"];
 
 export const NAV: NavSection[] = [
   {
@@ -56,9 +60,10 @@ export const NAV: NavSection[] = [
       { to: "/team", label: "Team & freelancers", icon: UsersRound, roles: ["admin", "pm", "finance"] },
       { to: "/expenses", label: "Expenses", icon: Receipt, area: "finance", edit: true },
       { to: "/profit", label: "Profit & loss", icon: TrendingUp, area: "finance", edit: true },
-      { to: "/reports", label: "Reports", icon: BarChart3, area: "sales" },
+      { to: "/reports", label: "Reports", icon: BarChart3, area: "sales", roles: NOT_PM },
       { to: "/lost", label: "Lost archive", icon: ArchiveRestore, admin: true },
-      { to: "/settings", label: "Settings", icon: Settings },
+      { to: "/settings", label: "Settings", icon: Settings, roles: NOT_PM },
+      { to: "/settings/notifications", label: "My alerts", icon: Bell, roles: ["pm"] },
     ],
   },
 ];

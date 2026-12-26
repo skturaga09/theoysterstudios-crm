@@ -59,6 +59,8 @@ export function DealPayments({ deal }: { deal: Deal }) {
   const s = useCrm();
   const studio = useWorkspace();
   const canInvoice = useAccess("finance") === "edit";
+  const sales = useAccess("sales");
+  const canRemind = canInvoice || sales === "edit" || sales === "own"; // as the API allows
   const canPlan = useCanEdit(deal.ownerId) || canInvoice;
   const whatsappConnected = !IS_DEMO && s.channels.some((c) => c.channel === "whatsapp");
   const [reminding, setReminding] = useState<string>();
@@ -99,7 +101,7 @@ export function DealPayments({ deal }: { deal: Deal }) {
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {!inv && canInvoice && <><Button size="sm" onClick={() => void invoiceStage(deal.id, m.id)}>GST invoice</Button><Button size="sm" variant="ghost" onClick={() => void invoiceStage(deal.id, m.id, "cash")}>Cash bill</Button></>}
-                    {st !== "paid" && st !== "planned" && contact?.phone && (whatsappConnected ? (
+                    {st !== "paid" && st !== "planned" && canRemind && contact?.phone && (whatsappConnected ? (
                       <Button
                         size="sm"
                         variant="ghost"

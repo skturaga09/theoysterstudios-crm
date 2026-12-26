@@ -544,6 +544,7 @@ export const useMe = () => {
   return (member ?? session)!;
 };
 export const useIsEditor = () => roleOf(useMe().role) === "editor";
+export const useIsPm = () => roleOf(useMe().role) === "pm";
 /** What my role may do in an area (the API enforces the same table). */
 export const useAccess = (area: Area) => accessOf(useMe().role, area);
 /** Only roles with full access to leads and clients hand them to someone else. */

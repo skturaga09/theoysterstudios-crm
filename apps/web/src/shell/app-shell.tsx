@@ -5,7 +5,7 @@ import { Navigate, Outlet, useLocation } from "react-router";
 import { Composers } from "../components/composers";
 import { DealSheet } from "../components/deal/deal-sheet";
 import { useLiveArrivals } from "../data/live";
-import { useIsEditor } from "../data/store";
+import { useIsEditor, useIsPm } from "../data/store";
 import { useCommandGroups } from "./command-groups";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
@@ -23,8 +23,10 @@ export function AppShell() {
   const groups = useCommandGroups();
   const [drawer, setDrawer] = useState(false);
   const editor = useIsEditor();
+  const pm = useIsPm();
   // Any other address an editor types or follows leads back to their one screen.
   if (editor && pathname !== "/post") return <Navigate to="/post" replace />;
+  if (pm && /^\/(reports|settings(?!\/(notifications|playbook)$))/.test(pathname)) return <Navigate to="/" replace />;
 
   return (
     <div className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-bg lg:grid-cols-[calc(232px*var(--fs,1))_minmax(0,1fr)] print:block print:h-auto print:overflow-visible">

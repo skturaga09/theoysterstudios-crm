@@ -582,3 +582,7 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
 - **Editors see only this screen**, and only their own videos; they change status and output. The API refuses every
   other address (`EDITOR_MAY` in app.ts), so a new endpoint is closed to them until it is added there.
 - **Editors can't be given tasks** (they'd never see them); checklist tasks meant for an editor go to the project manager.
+- **Project managers** (finance: view): every lead, client, project, quotation, invoice and payment, and what freelancers
+  were paid. Never costs, profit, salaries, the dashboard, Reports, Settings or Integrations. The API sends them only
+  freelancer payments from Expenses, no lead-routing rules, and only their own Google account from Integrations.
+  Their home shows late work, videos to approve and payments due instead of sales figures.

@@ -10,7 +10,9 @@ import { DealStage } from "../../components/deal/deal-stage";
 import { EmptyState } from "../../components/empty-state";
 import { closingThisMonth, countWord, invoiceStatus, invoiceTotals, pipelineMetrics, plural, sum, taskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { useCrm, useMe } from "../../data/store";
+import { memberName, useCrm, useIsPm, useMe } from "../../data/store";
+import { useContentItems } from "../../data/content";
+import { PaymentsDue } from "../../components/payments-due";
 import type { Conversation } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 import { useOncePerSession } from "../../lib/hooks";
@@ -57,7 +59,9 @@ export function HomeRoute() {
 function SalesHome() {
   const me = useMe();
   const deals = useCrm((s) => s.deals);
-  const summary = useSummary();
+  const pm = useIsPm();
+  const sales = useSummary();
+  const summary = pm ? "This week's functions, late work, videos waiting for approval and payments due, across every project." : sales;
   const firstView = useOncePerSession("pinnacle.home.countup");
   const pipelines = useCrm((s) => s.pipelines);
   const m = pipelineMetrics(deals, pipelines);
@@ -103,12 +107,13 @@ function SalesHome() {
 
       <TodayRail />
 
-      <motion.div {...r()}>
+      {!pm && <motion.div {...r()}>
         <Ledger cells={ledger} countUp={firstView} />
-      </motion.div>
+      </motion.div>}
 
       <ThisWeek />
 
+      {pm ? <ManagerWork /> : (<>
       <motion.section {...r()} className={tile}>
         <LeadFollowUps />
       </motion.section>
@@ -128,7 +133,45 @@ function SalesHome() {
         <section className={tile}><ClosingThisMonth /></section>
         <section className={tile}><FollowUps /></section>
       </motion.div>
+      </>)}
     </div>
+  );
+}
+
+/** The project manager's home: what's late, what's waiting for approval and which payments are due (no sales figures). */
+function ManagerWork() {
+  const s = useCrm();
+  const late = s.tasks.filter((t) => taskGroup(t) === "overdue").sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const videos = useContentItems().filter((c) => c.postNo && c.status === "approval").sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
+  const client = (id?: string) => s.companies.find((c) => c.id === id)?.name;
+  const row = (key: string, to: string, title: string, sub: string) => (
+    <li key={key} className="border-b border-line">
+      <Link to={to} className="block py-2 leading-tight hover:bg-hover">
+        <span className="t-dense block truncate font-medium">{title}</span>
+        <span className="block truncate fs-11.5 text-ink-3">{sub}</span>
+      </Link>
+    </li>
+  );
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className={tile}>
+          <SectionHead title="Late work" meta={late.length} to="/tasks" linkLabel="Tasks" />
+          <ul className="m-0 list-none border-t border-line p-0">
+            {late.slice(0, 8).map((t) => row(t.id, t.projectId ? `/projects/${t.projectId}` : "/tasks", t.title, [client(t.companyId), memberName(t.assigneeId), `due ${fmtDay(t.dueAt)}`].filter(Boolean).join(" · ")))}
+            {!late.length && <li className="t-meta py-3 text-ink-3">Nothing is late.</li>}
+          </ul>
+        </section>
+        <section className={tile}>
+          <SectionHead title="Videos waiting for approval" meta={videos.length} to="/post" linkLabel="Post production" />
+          <ul className="m-0 list-none border-t border-line p-0">
+            {videos.slice(0, 8).map((c) => row(c.id, "/post", c.title, [client(c.companyId), c.editorId && memberName(c.editorId), c.deadline && `deadline ${fmtDay(c.deadline)}`].filter(Boolean).join(" · ")))}
+            {!videos.length && <li className="t-meta py-3 text-ink-3">No videos are waiting.</li>}
+          </ul>
+        </section>
+      </div>
+      <section className={tile}><PaymentsDue /></section>
+    </>
   );
 }
 

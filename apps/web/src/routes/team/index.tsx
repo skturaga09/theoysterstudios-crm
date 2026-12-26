@@ -46,8 +46,10 @@ function useLedger(f: Freelancer) {
 
 /** In-house team salaries and outside freelancers: who they are, what they're owed, what's been paid. */
 export function TeamRoute() {
-  const canPay = useAccess("finance") === "edit";
+  const finance = useAccess("finance");
+  const canPay = finance === "edit";
   const canEdit = useAccess("projects") === "edit";
+  const seesPaid = finance === "edit" || (finance === "view" && canEdit); // project managers see fees paid, but don't record them
   const loaded = usePeople((p) => p.loaded);
   const freelancers = usePeople((p) => p.freelancers).filter((f) => !f.employee);
   const [tab, setTab] = usePref<"workload" | "freelancers" | "salaries">("team.tab", "workload");
@@ -63,12 +65,12 @@ export function TeamRoute() {
         ]}
         actions={<Segmented label="Show" value={shown} onChange={setTab} options={[{ value: "workload", label: "Workload" }, { value: "freelancers", label: "Freelancers" }, ...(canPay ? [{ value: "salaries" as const, label: "Salaries" }] : [])]} />}
       />
-      {shown === "workload" ? <Workload header={false} /> : !loaded ? <p className="t-dense text-ink-3">Loading…</p> : shown === "salaries" ? <Salaries /> : <Freelancers canEdit={canEdit} canPay={canPay} />}
+      {shown === "workload" ? <Workload header={false} /> : !loaded ? <p className="t-dense text-ink-3">Loading…</p> : shown === "salaries" ? <Salaries /> : <Freelancers canEdit={canEdit} canPay={canPay} seesPaid={seesPaid} />}
     </>
   );
 }
 
-function Freelancers({ canEdit, canPay }: { canEdit: boolean; canPay: boolean }) {
+function Freelancers({ canEdit, canPay, seesPaid }: { canEdit: boolean; canPay: boolean; seesPaid: boolean }) {
   const freelancers = usePeople((p) => p.freelancers).filter((f) => !f.employee);
   const [openId, setOpenId] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -85,21 +87,21 @@ function Freelancers({ canEdit, canPay }: { canEdit: boolean; canPay: boolean })
       ) : (
         <Table>
           <THead>
-            <TR><TH>Name</TH><TH>Phone</TH><TH>ID</TH><TH className="text-right">Projects</TH>{canPay && <><TH className="text-right">Paid</TH><TH className="text-right">Pending</TH></>}</TR>
+            <TR><TH>Name</TH><TH>Phone</TH><TH>ID</TH><TH className="text-right">Projects</TH>{seesPaid && <><TH className="text-right">Paid</TH><TH className="text-right">Pending</TH></>}</TR>
           </THead>
           <TBody>
-            {freelancers.map((f) => <FreelancerRow key={f.id} f={f} canPay={canPay} onOpen={() => setOpenId(f.id)} />)}
+            {freelancers.map((f) => <FreelancerRow key={f.id} f={f} seesPaid={seesPaid} onOpen={() => setOpenId(f.id)} />)}
           </TBody>
         </Table>
       )}
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpenId(undefined)} eyebrow={open?.skill ?? "Freelancer"} title={open?.name ?? ""}>
-        {open && <FreelancerDetail f={open} canEdit={canEdit} canPay={canPay} />}
+        {open && <FreelancerDetail f={open} canEdit={canEdit} canPay={canPay} seesPaid={seesPaid} />}
       </Sheet>
     </>
   );
 }
 
-function FreelancerRow({ f, canPay, onOpen }: { f: Freelancer; canPay: boolean; onOpen: () => void }) {
+function FreelancerRow({ f, seesPaid, onOpen }: { f: Freelancer; seesPaid: boolean; onOpen: () => void }) {
   const l = useLedger(f);
   return (
     <TR onClick={onOpen} className="cursor-pointer hover:bg-hover">
@@ -107,7 +109,7 @@ function FreelancerRow({ f, canPay, onOpen }: { f: Freelancer; canPay: boolean; 
       <TD className="font-mono fs-12">{f.phone ?? "—"}</TD>
       <TD className="fs-12 text-ink-2">{f.idType ? `${f.idType} ${f.idNumber ?? ""}` : "—"}</TD>
       <TD className="text-right font-mono">{l.projects.length}</TD>
-      {canPay && <><TD className="text-right font-mono">{formatFull(l.paid)}</TD><TD className="text-right font-mono">{l.pending ? <span className="text-risk">{formatFull(l.pending)}</span> : "—"}</TD></>}
+      {seesPaid && <><TD className="text-right font-mono">{formatFull(l.paid)}</TD><TD className="text-right font-mono">{l.pending ? <span className="text-risk">{formatFull(l.pending)}</span> : "—"}</TD></>}
     </TR>
   );
 }
@@ -150,7 +152,7 @@ function FreelancerForm({ f, onDone }: { f?: Freelancer; onDone?: () => void }) 
   );
 }
 
-function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: boolean; canPay: boolean }) {
+function FreelancerDetail({ f, canEdit, canPay, seesPaid }: { f: Freelancer; canEdit: boolean; canPay: boolean; seesPaid: boolean }) {
   const s = useCrm();
   const l = useLedger(f);
   const [projectId, setProjectId] = useState("");
@@ -177,18 +179,18 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
             {l.projects.map((x) => (
               <li key={`${x.p.id}-${x.role}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
                 <Link to={`/projects/${x.p.id}`} className="t-dense min-w-0 flex-1 font-medium hover:underline">{s.companies.find((c) => c.id === x.p.companyId)?.name ?? x.p.name}{x.role && <span className="font-normal text-ink-3"> · {x.role}</span>}</Link>
-                <span className="font-mono fs-12 text-ink-2">{x.role === undefined ? (canPay ? `paid ${formatFull(x.paid)} · not on the team` : "not on the team") : `fee ${x.fee ? formatFull(x.fee) : "not set"}`}</span>
-                {canPay && (x.pending ? <Pill tone="warn">{formatFull(x.pending)} pending</Pill> : x.fee ? <Pill tone="ok">Paid</Pill> : null)}
+                <span className="font-mono fs-12 text-ink-2">{x.role === undefined ? (seesPaid ? `paid ${formatFull(x.paid)} · not on the team` : "not on the team") : `fee ${x.fee ? formatFull(x.fee) : "not set"}`}</span>
+                {seesPaid && (x.pending ? <Pill tone="warn">{formatFull(x.pending)} pending</Pill> : x.fee ? <Pill tone="ok">Paid</Pill> : null)}
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      {canPay && (
+      {seesPaid && (
         <section>
           <h3 className="t-eyebrow m-0 mb-2 text-ink-3">Payments · {formatFull(l.paid)} paid{l.pending ? ` · ${formatFull(l.pending)} pending` : ""}</h3>
-          <form
+          {canPay && <form
             className="mb-3 flex flex-wrap items-start gap-2"
             onSubmit={(e) => {
               e.preventDefault();
@@ -214,7 +216,7 @@ function FreelancerDetail({ f, canEdit, canPay }: { f: Freelancer; canEdit: bool
             <AmountInput aria-label="Amount paid" placeholder="Amount" value={amount} onValue={setAmount} className="w-[150px]" />
             <Input type="date" aria-label="Paid on" value={date} onChange={(e) => setDate(e.target.value)} className="w-[150px]" />
             <Button type="submit" size="sm" variant="ink">Record payment</Button>
-          </form>
+          </form>}
           {!l.payments.length ? <p className="t-meta m-0 text-ink-3">No payments yet.</p> : (
             <ul className="m-0 list-none border-t border-line p-0">
               {l.payments.map((e) => (

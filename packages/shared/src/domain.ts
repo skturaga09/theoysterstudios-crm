@@ -69,7 +69,7 @@ export const ROLE_LABEL: Record<Role, string> = { admin: "Owner / Admin", sales:
 export const ROLE_HELP: Record<Role, string> = {
   admin: "Everything, including the team, integrations, stages and templates.",
   sales: "Leads, Inbox, follow-ups and clients they own; sees projects and invoices.",
-  pm: "Runs projects, crews and checklists; sees leads and clients.",
+  pm: "Runs projects, crews and post production; sees all leads and clients, and each project's invoices and payments. No profit, salaries, settings or integrations.",
   finance: "Invoices, payments and credit notes; sees leads, clients and projects.",
   editor: "Post production only: the videos given to them. No leads, clients, projects or money.",
   marketer: "Ads and campaigns: their tasks, the clients they work on and their content; sees leads, Inbox and reports.",
@@ -96,7 +96,7 @@ export type Access = "edit" | "own" | "view" | "none";
 export const ACCESS: Record<Role, Record<Area, Access>> = {
   admin: { sales: "edit", projects: "edit", finance: "edit" },
   sales: { sales: "own", projects: "view", finance: "view" },
-  pm: { sales: "view", projects: "edit", finance: "none" },
+  pm: { sales: "view", projects: "edit", finance: "view" },
   finance: { sales: "view", projects: "view", finance: "edit" },
   editor: { sales: "none", projects: "none", finance: "none" }, // Post production only (the API lets them reach nothing else)
   marketer: { sales: "view", projects: "own", finance: "none" },

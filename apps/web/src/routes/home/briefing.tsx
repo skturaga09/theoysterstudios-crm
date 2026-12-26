@@ -8,7 +8,7 @@ import { Tile } from "../../components/bento";
 import { taskGroup } from "../../data/derive";
 import { onlyNew, openEvent, useMyEvents } from "../../data/my-events";
 import { ME_ID } from "../../data/seed";
-import { useCrm } from "../../data/store";
+import { useAccess, useCrm } from "../../data/store";
 import { trackSpotlight } from "../../lib/spotlight";
 import { useUi } from "../../lib/ui-store";
 import { Cover } from "../records/client-cards";
@@ -36,7 +36,8 @@ export function NextUp() {
   const today = istDay(new Date());
   const company = (id?: string) => s.companies.find((c) => c.id === id)?.name;
   const late = s.deals.filter((d) => d.ownerId === ME_ID && d.nextFollowUpAt && d.stage !== "won" && d.stage !== "lost" && istDay(d.nextFollowUpAt) < today).sort((a, b) => a.nextFollowUpAt!.localeCompare(b.nextFollowUpAt!))[0];
-  const quote = s.conversations.filter((c) => c.unread && !c.dealId && c.extracted?.intent === "quote").sort((a, b) => a.lastMessageAt.localeCompare(b.lastMessageAt))[0];
+  const canReply = useAccess("sales") !== "view";
+  const quote = s.conversations.filter((c) => canReply && c.unread && !c.dealId && c.extracted?.intent === "quote").sort((a, b) => a.lastMessageAt.localeCompare(b.lastMessageAt))[0];
   const mine = s.tasks.filter((t) => t.assigneeId === ME_ID && !t.done).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   const lateTask = mine.find((t) => taskGroup(t) === "overdue");
   const todayTask = mine.find((t) => taskGroup(t) === "today");

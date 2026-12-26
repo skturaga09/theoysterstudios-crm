@@ -261,7 +261,8 @@ export function ProjectRoute() {
   const s = useCrm();
   // Admins and project managers change the project; others see it and update the tasks given to them.
   const canEdit = useAccess("projects") === "edit";
-  const canSeeFinance = useAccess("finance") === "edit";
+  const finance = useAccess("finance");
+  const canSeeFinance = finance === "edit" || (finance === "view" && canEdit); // project managers: without costs and profit
   const canSeeCommunication = useAccess("sales") !== "none";
   const canSeeSchedule = useAccess("sales") !== "none" && useAccess("finance") !== "none";
   const p = s.projects.find((x) => x.id === id);
@@ -353,7 +354,7 @@ export function ProjectRoute() {
           <Fold id="team" title={`Team · ${p.crew.length}`} summary={p.crew.length ? p.crew.map((c) => `${(s.members.find((m) => m.id === c.memberId) ?? usePeople.getState().freelancers.find((f) => f.id === c.freelancerId))?.name.split(" ")[0] ?? "?"} (${c.role})`).join(", ") : "Nobody added yet"}>
             <Crew p={p} set={set} />
           </Fold>
-          {canSeeFinance && <ProjectFinance p={p} />}
+          {canSeeFinance && <ProjectFinance p={p} seesProfit={finance === "edit"} />}
           {canSeeCommunication && <ProjectCommunication p={p} />}
           <Fold id="other" title="Other details" summary={[p.notes ? "Notes" : "", p.links.length ? `${p.links.length} ${p.links.length === 1 ? "link" : "links"}` : ""].filter(Boolean).join(" · ") || "Notes and links"}>
             <section>
@@ -372,7 +373,7 @@ export function ProjectRoute() {
 }
 
 /** One-project financial truth: confirmed value, invoicing, collections, costs and profit. */
-function ProjectFinance({ p }: { p: Project }) {
+function ProjectFinance({ p, seesProfit }: { p: Project; seesProfit: boolean }) {
   const s = useCrm();
   const deal = p.dealId ? s.deals.find((d) => d.id === p.dealId) : undefined;
   const invoices = s.invoices.filter((i) => i.dealId === p.dealId && i.sent && !i.cancelled);
@@ -403,14 +404,12 @@ function ProjectFinance({ p }: { p: Project }) {
         {stat("Invoiced before GST", invoiced)}
         {stat("Received incl. GST", received, "text-ok")}
         {stat("Outstanding incl. GST", outstanding, outstanding ? "text-warn" : undefined)}
-        {stat("Team & freelancer costs", peopleCosts)}
-        {stat("Other costs", costs - peopleCosts)}
-        {stat("Actual profit", actualProfit, actualProfit < 0 ? "text-risk" : "text-ok")}
+        {seesProfit && <>{stat("Team & freelancer costs", peopleCosts)}{stat("Other costs", costs - peopleCosts)}{stat("Actual profit", actualProfit, actualProfit < 0 ? "text-risk" : "text-ok")}</>}
         <span className="col-span-2 flex flex-col gap-0.5 rounded-card bg-sunken px-3 py-2">
           <span className="t-eyebrow text-ink-3">Next payment due</span>
           <span className="t-dense">{nextDue ? `${nextDue.label} · ${formatFull(nextDue.amountPaise)} + GST${nextDue.dueDate ? ` · ${fmtDate(nextDue.dueDate)}` : ""}` : "Nothing scheduled"}</span>
         </span>
-        {stat("Estimated profit", confirmed - costs, confirmed - costs < 0 ? "text-risk" : undefined)}
+        {seesProfit && stat("Estimated profit", confirmed - costs, confirmed - costs < 0 ? "text-risk" : undefined)}
         {(fees > 0 || feesPaid > 0) && (
           <span className="col-span-2 flex flex-col gap-0.5 rounded-card bg-sunken px-3 py-2">
             <span className="t-eyebrow text-ink-3">Freelancer fees</span>
@@ -420,7 +419,7 @@ function ProjectFinance({ p }: { p: Project }) {
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 fs-12 text-ink-3">
         <Link to="/invoices" className="hover:text-ink hover:underline">{invoices.length} sent {invoices.length === 1 ? "invoice" : "invoices"}</Link>
-        <Link to="/expenses" className="hover:text-ink hover:underline">{expenses.length} project {expenses.length === 1 ? "expense" : "expenses"}</Link>
+        {seesProfit && <Link to="/expenses" className="hover:text-ink hover:underline">{expenses.length} project {expenses.length === 1 ? "expense" : "expenses"}</Link>}
       </div>
     </section>
   );

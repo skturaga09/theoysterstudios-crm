@@ -906,6 +906,35 @@ describe("api", () => {
     expect((await editor("GET", "/content")).json()).toEqual([]);
   });
 
+  it("project managers see every lead, project and its money, but not costs, salaries, profit or integrations", async () => {
+    await call("POST", "/members", { email: "pm-money@gmail.com", role: "pm" });
+    const pm = (method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, payload?: object) => call(method, url, payload, "ok:pm-money@gmail.com");
+    const co = (await call("POST", "/companies", { name: "PM Client", ownerId: "sr" })).json();
+    const deal = (await call("POST", "/deals", { title: "PM Client wedding", companyId: co.id, valuePaise: 5000000, closeAt: "2027-01-01T00:00:00+05:30", ownerId: "sr", channel: "web", stage: "won" })).json();
+    const project = (await call("GET", `/projects?dealId=${deal.id}`)).json()[0];
+    const f = (await call("POST", "/freelancers", { name: "Fee Person" })).json();
+    const staff = (await call("POST", "/freelancers", { name: "Desk Person", employee: true })).json();
+    const spend = async (x: object) => (await call("POST", "/expenses", { date: "2026-12-20", amountPaise: 100000, gstPaise: 0, business: "photography", description: "x", ...x })).json().id as string;
+    const fee = await spend({ category: "Freelancers & crew", freelancerId: f.id, projectId: project.id });
+    const typed = await spend({ category: "Freelancers & crew", vendor: " fee person " }); // the name typed in, not picked
+    const hidden = [await spend({ category: "Ad spend" }), await spend({ category: "Salaries", freelancerId: staff.id }), await spend({ category: "Freelancers & crew", freelancerId: staff.id }), await spend({ category: "Freelancers & crew", vendor: "Someone else" })];
+
+    expect((await pm("GET", "/deals")).json().map((d: { id: string }) => d.id)).toContain(deal.id);
+    await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), legalName: "The Oyster Studios", gstin: "29ABCDE1234F1Z5" });
+    const invoice = (await call("POST", "/invoices", { companyId: co.id, dealId: deal.id, dueAt: "2027-01-01T00:00:00+05:30", supply: "intra", lines: [{ desc: "Advance", sac: "998383", qty: 1, ratePaise: 100000 }] })).json();
+    expect(invoice).toMatchObject({ id: expect.any(String) });
+    expect((await pm("GET", "/invoices")).json().map((i: { id: string }) => i.id)).toContain(invoice.id);
+    const seen = (await pm("GET", "/expenses")).json().map((e: { id: string }) => e.id);
+    expect(seen).toEqual(expect.arrayContaining([fee, typed]));
+    for (const id of hidden) expect(seen).not.toContain(id);
+
+    // View only, and nothing of the studio's own books or connections.
+    for (const [method, url] of [["GET", "/salaries"], ["POST", "/invoices"], ["PATCH", `/invoices/${invoice.id}`], ["POST", `/invoices/${invoice.id}/payments`], ["POST", `/invoices/${invoice.id}/cancel`], ["POST", "/expenses"], ["PATCH", `/expenses/${fee}`], ["DELETE", `/expenses/${fee}`], ["PUT", "/finance-settings"], ["PUT", "/workspace"], ["PUT", "/routing"], ["GET", "/setup/keys"], ["GET", `/staff/freelancer/${f.id}`]] as const)
+      expect((await pm(method, url, method === "GET" || method === "DELETE" ? undefined : url.startsWith("/expenses") ? { date: "2026-12-20", amountPaise: 1, gstPaise: 0, business: "photography", description: "x", category: "Ad spend" } : {})).statusCode, `${method} ${url}`).toBe(403);
+    expect((await pm("GET", "/integrations")).json()).toMatchObject({ instagram: { accounts: [] }, leadads: { pages: [] }, google: { accounts: [] } });
+    expect((await pm("GET", "/routing")).json()).toEqual({ rules: [] });
+  });
+
   it("gives performance marketers their own work, and checklist tasks to the right role", async () => {
     const pm = (await call("POST", "/members", { email: "perf1@gmail.com", role: "marketer" })).json();
     const mine = (await call("POST", "/companies", { name: "Retainer Client", ownerId: "sr", business: "marketing" })).json();

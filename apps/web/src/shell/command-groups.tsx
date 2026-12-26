@@ -2,7 +2,7 @@ import { CHANNEL_MONOGRAM, stageIn } from "@pinnacle/shared";
 import { useTheme, type CommandGroup } from "@pinnacle/ui";
 import { BookOpen, Building2, CheckSquare, Contrast, FileText, KanbanSquare, MessageSquare, Palette, Phone, Plus, User } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useCrm, useIsEditor } from "../data/store";
+import { useCrm, useIsEditor, useIsPm } from "../data/store";
 import { useUi } from "../lib/ui-store";
 import { useNav } from "./nav";
 
@@ -12,6 +12,7 @@ export function useCommandGroups(): CommandGroup[] {
   const s = useCrm();
   const nav = useNav();
   const editor = useIsEditor();
+  const pm = useIsPm();
   const go = (to: string) => navigate(to);
   const coName = (id?: string) => s.companies.find((c) => c.id === id)?.name ?? "";
   const theme = { id: "a-theme", label: "Toggle theme", icon: <Contrast strokeWidth={1.5} />, onSelect: () => useTheme.getState().toggle() };
@@ -28,7 +29,7 @@ export function useCommandGroups(): CommandGroup[] {
           onSelect: () => go(n.to),
         })),
         { id: "nav-playbook", label: "Playbook", icon: <BookOpen strokeWidth={1.5} />, onSelect: () => go("/settings/playbook") },
-        { id: "nav-team", label: "Team & access", icon: <User strokeWidth={1.5} />, onSelect: () => go("/settings/team") },
+        ...(pm ? [] : [{ id: "nav-team", label: "Team & access", icon: <User strokeWidth={1.5} />, onSelect: () => go("/settings/team") }]),
         { id: "nav-styleguide", label: "Styleguide", icon: <Palette strokeWidth={1.5} />, onSelect: () => go("/styleguide") },
       ],
     },

@@ -14,6 +14,8 @@ export function PaymentsDue({ limit = 8 }: { limit?: number }) {
   const s = useCrm();
   const studio = useWorkspace();
   const canInvoice = useAccess("finance") === "edit";
+  const sales = useAccess("sales");
+  const canRemind = canInvoice || sales === "edit" || sales === "own"; // as the API allows
   const whatsappConnected = !IS_DEMO && s.channels.some((c) => c.channel === "whatsapp");
   const [reminding, setReminding] = useState<string>();
   const due = paymentsDue(s.deals, s.invoices);
@@ -38,7 +40,7 @@ export function PaymentsDue({ limit = 8 }: { limit?: number }) {
                 <MoneyText paise={amountPaise} />
                 <Pill tone={STAGE_TONE[state]}>{state[0]!.toUpperCase() + state.slice(1)}</Pill>
                 {!inv && canInvoice && <><Button size="sm" onClick={() => void invoiceStage(deal.id, item.id)}>GST invoice</Button><Button size="sm" variant="ghost" onClick={() => void invoiceStage(deal.id, item.id, "cash")}>Cash bill</Button></>}
-                {contact?.phone && (whatsappConnected ? (
+                {canRemind && contact?.phone && (whatsappConnected ? (
                   <Button
                     size="sm"
                     variant="ghost"

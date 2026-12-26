@@ -50,7 +50,7 @@ import {
   TemplatesSchema,
   type Workspace,
 } from "@pinnacle/shared/schemas";
-import { addDays, leastBusy, planProject, routeLead, type RoutingRule, DEFAULT_FINANCE, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_SAC, gstState, invoiceTotals as totalsOf, istDay, type FinanceSettings, accessOf, ROLE_LABEL, roleOf, type Area, DEFAULT_PIPELINES, DEFAULT_TEMPLATES, projectFromDeal, type Templates, formatFull, invoiceSoFar, invoiceTotals, type Business, type InvoiceMath, type Pipelines, type NotificationPreferences } from "@pinnacle/shared";
+import { addDays, leastBusy, PEOPLE_COST_CATEGORIES, planProject, routeLead, type RoutingRule, DEFAULT_FINANCE, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_SAC, gstState, invoiceTotals as totalsOf, istDay, type FinanceSettings, accessOf, ROLE_LABEL, roleOf, type Area, DEFAULT_PIPELINES, DEFAULT_TEMPLATES, projectFromDeal, type Templates, formatFull, invoiceSoFar, invoiceTotals, type Business, type InvoiceMath, type Pipelines, type NotificationPreferences } from "@pinnacle/shared";
 import { nameFromEmail, SUPPORT_MEMBER, type Member, type Verify } from "./auth";
 import type { Doc } from "./db";
 import { notify, type Notification, type NotificationPreferencesDoc } from "./notifications";
@@ -156,6 +156,7 @@ export function buildApp({
   /** Everything an editor's login can reach; any other address, today's or a future one, is refused. */
   const EDITOR_MAY = [/^GET \/(me|workspace|members|companies|content|notifications)$/, /^PATCH \/content\/[\w-]+$/, /^POST \/notifications\/read$/];
   const isEditor = (req: FastifyRequest) => req.member.role === "editor";
+  const isPm = (req: FastifyRequest) => req.member.role === "pm";
   app.addHook("onRequest", async (req, reply) => {
     if (PUBLIC.has(req.url.split("?")[0]!) || req.url.startsWith("/public/photos/") || req.url.startsWith("/public/calendar/") || req.url.startsWith("/public/portal/") || req.url.startsWith("/public/sign/")) return;
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -291,10 +292,17 @@ export function buildApp({
 
   const googleAccounts = db.collection<GoogleAccount>("googleAccounts");
   /** Status of each channel, for the Integrations page and the sidebar. Never includes tokens. */
-  app.get("/integrations", async () => {
+  app.get("/integrations", async (req) => {
     const igs = await integrations.find({ _id: { $in: Object.values(IG_DOC) } }).toArray();
     const keys = await getKeys();
     const accounts = await googleAccounts.find({}, { projection: { email: 1, connectedBy: 1, connectedAt: 1, lastSyncAt: 1, error: 1 } }).sort({ email: 1 }).toArray();
+    // Project managers don't see the studio's integrations: only whether reminders go by WhatsApp, and their own Google account.
+    if (isPm(req))
+      return {
+        instagram: { connected: false, accounts: [] }, razorpay: { ready: false, webhook: false }, leadads: { connected: false, pages: [] },
+        whatsapp: { connected: !!keys.whatsappPhoneNumberId && !!keys.whatsappToken, marketing: false },
+        google: { ready: !!(keys as { googleClientId?: string }).googleClientId, accounts: accounts.filter((a) => a.connectedBy === req.member._id).map(({ _id: _, ...a }) => a) },
+      };
     return {
       instagram: {
         connected: igs.length > 0,
@@ -652,7 +660,7 @@ export function buildApp({
 
   /* ---------- Lead routing (one ordered list of rules) ---------- */
   const routingCol = db.collection<{ _id: string } & z.infer<typeof RoutingSchema>>("routing");
-  app.get("/routing", async () => ({ rules: (await routingCol.findOne({ _id: "rules" }))?.rules ?? [] }));
+  app.get("/routing", async (req) => ({ rules: isPm(req) ? [] : (await routingCol.findOne({ _id: "rules" }))?.rules ?? [] }));
   app.put("/routing", { preHandler: adminOnly }, async (req, reply) => {
     const { rules } = RoutingSchema.parse(req.body);
     const owners = new Set((await members.find({ status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((m) => m._id));
@@ -1556,7 +1564,16 @@ export function buildApp({
       next.business = p.business;
       return undefined;
     },
-    scope: async (req) => (access(req, "finance") === "edit" ? undefined : NOTHING),
+    // Project managers see what freelancers were paid (their projects' fees); never salaries or the studio's other costs.
+    scope: async (req) => {
+      if (access(req, "finance") === "edit") return undefined;
+      if (!isPm(req)) return NOTHING;
+      const people = await db.collection<Doc>("freelancers").find({ employee: { $ne: true } }, { projection: { name: 1 } }).toArray();
+      const ids = new Set(people.map((f) => f._id));
+      const names = new Set(people.map((f) => String(f.name).trim().toLowerCase()));
+      const paid = await db.collection<Doc>("expenses").find({ category: { $ne: "Salaries" } }, { projection: { freelancerId: 1, vendor: 1, category: 1 } }).toArray();
+      return { _id: { $in: paid.filter((e) => (e.freelancerId ? ids.has(String(e.freelancerId)) : PEOPLE_COST_CATEGORIES.includes(String(e.category)) && names.has(String(e.vendor ?? "").trim().toLowerCase()))).map((e) => e._id) } };
+    },
   });
 
   /* ---------- Freelancers: outside crew, with their ID and payments across projects ---------- */
