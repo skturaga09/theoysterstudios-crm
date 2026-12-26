@@ -17,6 +17,7 @@ import { api, ApiError } from "../../lib/api";
 import { useCreateAction, usePref } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
 import { ClientCard, ClientPanel, clientSummary } from "./client-cards";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 type Row = Company & { isClient: boolean; best?: Deal; openValue: number; ownerName: string; last: number };
 const TAGS = ["Priority", "Retainer", "Rebrand", "Films", "Packaging", "At risk"];
@@ -154,7 +155,7 @@ export function CompaniesRoute() {
               <MenuTrigger asChild><BulkButton>Assign <ChevronDown size={13} strokeWidth={1.5} /></BulkButton></MenuTrigger>
               <MenuContent>
                 {leadOwners(s.members).map((m) => (
-                  <MenuItem key={m.id} onSelect={() => { s.reassignCompanies(ids, m.id); toast(`${ids.length} assigned to ${m.name}`); clear(); }}>{m.name}</MenuItem>
+                  <MenuItem key={m.id} onSelect={async () => { if (await s.reassignCompanies(ids, m.id)) { toast(`${ids.length} assigned to ${m.name}`); clear(); } }}>{m.name}</MenuItem>
                 ))}
               </MenuContent>
             </Menu>
@@ -165,8 +166,9 @@ export function CompaniesRoute() {
                 {runFor(s.pipelines, "photography").map((st) => (
                     <MenuItem
                       key={st.id}
-                      onSelect={() => {
+                      onSelect={async () => {
                         const targets = rows.filter((r) => ids.includes(r.id) && r.best && isOpen(r.best) && (r.best.business ?? "photography") === "photography");
+                        if (!(await confirmChange(`${targets.length} ${targets.length === 1 ? "lead" : "leads"}`, [{ label: "Stage", to: st.label }]))) return;
                         targets.forEach((r) => useCrm.getState().moveDeal(r.best!.id, st.id));
                         toast(`${targets.length} best deals moved to ${st.label}`);
                         clear();
@@ -181,7 +183,7 @@ export function CompaniesRoute() {
               <MenuTrigger asChild><BulkButton>Tag <ChevronDown size={13} strokeWidth={1.5} /></BulkButton></MenuTrigger>
               <MenuContent>
                 {TAGS.map((t) => (
-                  <MenuItem key={t} onSelect={() => { s.tagCompanies(ids, t); toast(`Tagged ${ids.length} with ${t}`); clear(); }}>{t}</MenuItem>
+                  <MenuItem key={t} onSelect={async () => { if (await s.tagCompanies(ids, t)) { toast(`Tagged ${ids.length} with ${t}`); clear(); } }}>{t}</MenuItem>
                 ))}
               </MenuContent>
             </Menu>
@@ -228,9 +230,11 @@ export function ClientDetails({ c }: { c: Company }) {
           e.preventDefault();
           if (!form.name.trim()) return setError("The company needs a name.");
           if (s.companies.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === form.name.trim().toLowerCase())) return setError(`Another company is already called ${form.name.trim()}.`);
+          const body = { ...Object.fromEntries(EDITABLE.map((f) => [f.key, form[f.key].trim()])), ...(business && { business }) };
+          if (!(await confirmChange(c.name, changesBetween(c, body)))) return;
           setBusy(true);
           try {
-            const saved = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body: { ...Object.fromEntries(EDITABLE.map((f) => [f.key, form[f.key].trim()])), ...(business && { business }) } });
+            const saved = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body, confirmed: "asked" });
             useCrm.setState((x) => ({ companies: x.companies.map((co) => (co.id === c.id ? saved : co)) }));
             toast(`Saved ${saved.name}`);
             setEditing(false);

@@ -3,7 +3,7 @@ import { useUi } from "./ui-store";
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-const overlayOpen = () => !!document.querySelector('[role="dialog"]');
+const overlayOpen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]');
 
 /** j / k move through a list, Enter opens. Returns the active index and a setter. */
 export function useListNav(length: number, onOpen: (i: number) => void, enabled = true) {

@@ -39,6 +39,7 @@ import { ContentCalendar, STATUS_STYLE } from "./content";
 import { TaskLinks } from "../../components/task-links";
 import { ScheduleMeet } from "../../components/schedule-meet";
 import { ClientName } from "../../components/client-name";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const STATUS_TONE: Record<AccountStatus, PillTone> = { active: "ok", onboarding: "warn", on_hold: "risk" };
 const IN_PRODUCTION = new Set(["planning", "shooting", "editing", "correction"]);
@@ -47,18 +48,21 @@ const TO_PUBLISH = new Set(["approval", "ready"]);
 const isMarketing = isMarketingClient;
 const statusOf = (c: Company): AccountStatus => c.accountStatus ?? (c.clientSince ? "active" : "onboarding");
 
-/** Saves workspace fields on a client, showing them straight away. */
-export async function saveCompany(c: Company, patch: Partial<Company>) {
+/** Saves workspace fields on a client after a warning (`asked`: already shown), showing them straight away. False if cancelled or refused. */
+export async function saveCompany(c: Company, patch: Partial<Company>, asked?: boolean) {
+  if (!asked && !(await confirmChange(c.name, changesBetween({ ...c, accountStatus: statusOf(c) }, patch)))) return false;
   const prev = useCrm.getState().companies;
   useCrm.setState({ companies: prev.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) });
-  if (IS_DEMO) return;
+  if (IS_DEMO) return true;
   try {
     const body = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v]));
-    const saved = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body });
+    const saved = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body, confirmed: "asked" });
     useCrm.setState((s) => ({ companies: s.companies.map((x) => (x.id === saved.id ? saved : x)) }));
+    return true;
   } catch (e) {
     useCrm.setState({ companies: prev });
     toast(`Couldn't save — ${(e as Error).message}`);
+    return false;
   }
 }
 
@@ -140,8 +144,7 @@ export function MarketingClientsRoute() {
                   setOver(undefined);
                   const c = companies.find((x) => x.id === e.dataTransfer.getData("text/plain"));
                   if (c && statusOf(c) !== st) {
-                    void saveCompany(c, { accountStatus: st });
-                    toast(`${c.name} · ${ACCOUNT_STATUS_LABEL[st]}`);
+                    void saveCompany(c, { accountStatus: st }).then((ok) => ok && toast(`${c.name} · ${ACCOUNT_STATUS_LABEL[st]}`));
                   }
                 }}
                 className={cn("flex min-h-[200px] flex-col gap-3 rounded-[20px] bg-sunken p-3 transition-shadow", over === st && "shadow-[inset_0_0_0_1.5px_var(--signal)]")}
@@ -265,16 +268,23 @@ function ClientInfoForm({ c, contact, onDone }: { c: Company; contact?: Contact;
         if (!name) return setError("The client needs a name.");
         if (companies.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === name.toLowerCase())) return setError(`Another client is already called ${name}.`);
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setError("Check the email address.");
-        if (IS_DEMO) return void (useCrm.setState((s) => ({ companies: s.companies.map((x) => (x.id === c.id ? { ...x, name, domain: f.domain.trim(), city: f.city.trim(), gstin: f.gstin.trim(), address: f.address.trim() } : x)) })), onDone());
+        const details = { name, domain: f.domain.trim(), city: f.city.trim(), gstin: f.gstin.trim(), address: f.address.trim() };
+        const main = { name: f.person.trim(), phone: f.phone.trim(), email };
+        const sure = await confirmChange(c.name, [
+          ...changesBetween({ ...c, domain: c.domain === "—" ? "" : c.domain }, details),
+          ...changesBetween(contact, main).map((x) => ({ ...x, label: `Contact ${x.label.toLowerCase()}` })),
+        ]);
+        if (!sure) return;
+        if (IS_DEMO) return void (useCrm.setState((s) => ({ companies: s.companies.map((x) => (x.id === c.id ? { ...x, ...details } : x)) })), onDone());
         setBusy(true);
         setError(undefined);
         try {
-          const co = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body: { name, domain: f.domain.trim(), city: f.city.trim(), gstin: f.gstin.trim(), address: f.address.trim() } });
+          const co = await api<Company>(`/companies/${c.id}`, { method: "PATCH", body: details, confirmed: "asked" });
           const person = { name: f.person.trim(), phone: f.phone.trim() };
           let ct: Contact | undefined;
           if (contact) {
             if (person.name !== contact.name || person.phone !== (contact.phone ?? "") || email !== (contact.email ?? ""))
-              ct = await api<Contact>(`/contacts/${contact.id}`, { method: "PATCH", body: { name: person.name || contact.name, phone: person.phone, email: email || null } });
+              ct = await api<Contact>(`/contacts/${contact.id}`, { method: "PATCH", body: { name: person.name || contact.name, phone: person.phone, email: email || null }, confirmed: "asked" });
           } else if (person.name || person.phone || email) {
             ct = await api<Contact>("/contacts", { method: "POST", body: { name: person.name || name, companyId: c.id, ownerId: c.ownerId, source: "referral", business: "marketing", ...(person.phone && { phone: person.phone }), ...(email && { email }) } });
           }
@@ -567,21 +577,22 @@ function Subscription({ c, canRun }: { c: Company; canRun: boolean }) {
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
       <form
         className={cn(tile, "flex flex-col gap-4")}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
           const retainerPaise = draft.retainer.trim() ? parseRupees(draft.retainer) : undefined;
           if (draft.retainer.trim() && retainerPaise === undefined) return toast("Enter the retainer like 60,000");
-          void saveCompany(c, {
-            subscription: {
-              plan: draft.plan,
-              services: draft.services.split(",").map((x) => x.trim()).filter(Boolean),
-              ...(draft.startDate && { startDate: draft.startDate }),
-              ...(draft.renewalDate && { renewalDate: draft.renewalDate }),
-              ...(retainerPaise !== undefined && { retainerPaise }),
-              paymentStatus: sub?.paymentStatus ?? "pending",
-              autoInvoice: draft.autoInvoice,
-            },
-          });
+          const subscription = {
+            plan: draft.plan,
+            services: draft.services.split(",").map((x) => x.trim()).filter(Boolean),
+            ...(draft.startDate && { startDate: draft.startDate }),
+            ...(draft.renewalDate && { renewalDate: draft.renewalDate }),
+            ...(retainerPaise !== undefined && { retainerPaise }),
+            paymentStatus: sub?.paymentStatus ?? ("pending" as const),
+            autoInvoice: draft.autoInvoice,
+          };
+          // A cleared box is left out of what's saved, so it's named here to show in the warning.
+          const changes = changesBetween(sub ? { ...sub, autoInvoice: !!sub.autoInvoice } : undefined, { ...subscription, startDate: draft.startDate, renewalDate: draft.renewalDate, retainerPaise });
+          if (!(await confirmChange(`${c.name} · subscription`, changes)) || !(await saveCompany(c, { subscription }, true))) return;
           toast(draft.autoInvoice && draft.renewalDate && retainerPaise ? `Saved. A draft invoice will be made on ${fmtDate(draft.renewalDate)}.` : "Subscription saved");
         }}
       >

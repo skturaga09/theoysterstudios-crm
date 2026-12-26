@@ -11,8 +11,16 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * How a change to saved data was confirmed. Required for every update and delete, so a new one can't skip the warning:
+ * "asked" = the person said yes (confirmChange / confirmDialog); "adds" = it only adds something new to a record;
+ * "undo" = they pressed Undo, or a failed step is being cleaned up; "automatic" = nobody changed anything (marking a chat read).
+ */
+export type Confirmed = "asked" | "adds" | "undo" | "automatic";
+type Options = { method?: "GET" | "POST"; body?: unknown } | { method: "PATCH" | "PUT" | "DELETE"; body?: unknown; confirmed: Confirmed };
+
 /** Calls the CRM API with the signed-in person's Google ID token (refreshed automatically when it expires). */
-export async function api<T>(path: string, { method = "GET", body }: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, { method = "GET", body }: Options = {}): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
   const res = await fetch(`/api${path}`, {
     method,

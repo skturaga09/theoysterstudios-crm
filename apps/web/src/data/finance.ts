@@ -5,6 +5,7 @@
 import { addDays, DEFAULT_SAC, invoiceTotals, istDay, scheduleFrom, type Business, type ScheduleItem } from "@pinnacle/shared";
 import { toast } from "@pinnacle/ui";
 import { api, save } from "../lib/api";
+import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 import { ME_ID } from "./seed";
 import { useCrm } from "./store";
@@ -39,37 +40,47 @@ export async function createQuote({ deal, companyId, business }: { deal?: Deal; 
   return quote;
 }
 
-export function updateQuote(id: string, changes: Partial<Quote>) {
+/** After a warning (`asked`: already shown). False if cancelled. */
+export async function updateQuote(id: string, changes: Partial<Quote>, asked?: boolean) {
+  const was = get().quotes.find((q) => q.id === id);
+  if (!asked && !(await confirmChange(`Quotation ${was?.number ?? ""}`, changesBetween(was, changes)))) return false;
   const prev = get().quotes;
   set({ quotes: prev.map((q) => (q.id === id ? { ...q, ...changes } : q)) });
-  save(api(`/quotes/${id}`, { method: "PATCH", body: changes }), () => set({ quotes: prev }));
+  save(api(`/quotes/${id}`, { method: "PATCH", body: changes, confirmed: "asked" }), () => set({ quotes: prev }));
+  return true;
 }
 
-/** Accepting confirms the booking: the API sets the deal's value, schedule and stage; this mirrors it. */
+/** Accepting confirms the booking: the API sets the deal's value, schedule and stage; this mirrors it. False if cancelled. */
 export async function acceptQuote(q: Quote) {
-  updateQuote(q.id, { status: "accepted" });
-  if (!q.dealId) return;
+  const booking = get().deals.find((d) => d.id === q.dealId);
+  if (!(await confirmChange(`Quotation ${q.number}`, changesBetween(q, { status: "accepted" }), booking && `This confirms ${booking.title}: its value and payment schedule are set from this quotation.`))) return false;
+  void updateQuote(q.id, { status: "accepted" }, true);
+  if (!q.dealId) return true;
   const subtotal = invoiceTotals({ ...q, payments: [] }).subtotal;
   if (IS_DEMO) {
     set((s) => ({ deals: s.deals.map((d) => (d.id === q.dealId ? { ...d, valuePaise: subtotal, schedule: d.schedule?.some((m) => m.invoiceId) ? d.schedule : q.schedule } : d)) }));
     const deal = get().deals.find((d) => d.id === q.dealId);
     if (deal && deal.stage !== "won") get().moveDeal(deal.id, "won");
-    return;
+    return true;
   }
   const deal = get().deals.find((d) => d.id === q.dealId);
   if (deal && deal.stage !== "won") get().moveDeal(deal.id, "won"); // shows the client and project straight away
   // Pick up the value and schedule the API wrote.
   setTimeout(() => void api<Deal>(`/deals/${q.dealId}`).then((d) => set((s) => ({ deals: s.deals.map((x) => (x.id === d.id ? d : x)) })), () => {}), 1500);
+  return true;
 }
 
 /** The plan's stages for a deal's value, dated from its event and confirmation. */
 export const planFor = (deal: Pick<Deal, "business" | "valuePaise" | "wonAt" | "eventDate">, amountPaise = deal.valuePaise) =>
   scheduleFrom(get().finance.plans[deal.business ?? "photography"], amountPaise, { confirmedAt: deal.wonAt ?? new Date().toISOString(), eventDate: deal.eventDate });
 
-export function setSchedule(dealId: string, schedule: ScheduleItem[]) {
+export async function setSchedule(dealId: string, schedule: ScheduleItem[], asked?: boolean) {
+  const was = get().deals.find((d) => d.id === dealId);
+  if (!asked && !(await confirmChange(was?.title ?? "this lead", [{ label: "Payment schedule" }]))) return false;
   const prev = get().deals;
   set({ deals: prev.map((d) => (d.id === dealId ? { ...d, schedule } : d)) });
-  save(api(`/deals/${dealId}/schedule`, { method: "PUT", body: { schedule } }), () => set({ deals: prev }));
+  save(api(`/deals/${dealId}/schedule`, { method: "PUT", body: { schedule }, confirmed: "asked" }), () => set({ deals: prev }));
+  return true;
 }
 
 /** Raises the invoice for one payment stage (the API numbers it and links it to the stage). */
@@ -141,11 +152,13 @@ export function addExpense(e: Omit<Expense, "id" | "createdAt">) {
 export function removeExpense(id: string) {
   const prev = get().expenses;
   set({ expenses: prev.filter((x) => x.id !== id) });
-  save(api(`/expenses/${id}`, { method: "DELETE" }), () => set({ expenses: prev }));
+  save(api(`/expenses/${id}`, { method: "DELETE", confirmed: "asked" }), () => set({ expenses: prev }));
 }
 
 /** Moves an expense to a service (project) — its client and business follow the project — or off one (null: client only). */
-export function updateExpense(id: string, patch: { projectId?: string | null; companyId?: string }) {
+export async function updateExpense(id: string, patch: { projectId?: string | null; companyId?: string }) {
+  const was = get().expenses.find((x) => x.id === id);
+  if (!(await confirmChange(was?.description ?? "this expense", changesBetween(was, patch)))) return false;
   const prev = get().expenses;
   const p = patch.projectId ? get().projects.find((x) => x.id === patch.projectId) : undefined;
   const local = (e: Expense): Expense => {
@@ -154,14 +167,15 @@ export function updateExpense(id: string, patch: { projectId?: string | null; co
     return next as Expense;
   };
   set({ expenses: prev.map((x) => (x.id === id ? local(x) : x)) });
-  if (IS_DEMO) return;
-  api<Expense>(`/expenses/${id}`, { method: "PATCH", body: patch }).then(
+  if (IS_DEMO) return true;
+  api<Expense>(`/expenses/${id}`, { method: "PATCH", body: patch, confirmed: "asked" }).then(
     (saved) => set((s) => ({ expenses: s.expenses.map((x) => (x.id === id ? saved : x)) })),
     (err: Error) => {
       set({ expenses: prev });
       toast(`Couldn't move the expense — ${err.message}`);
     },
   );
+  return true;
 }
 
 /**

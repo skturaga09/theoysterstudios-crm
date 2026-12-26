@@ -6,6 +6,7 @@ import { useAccess, useCrm } from "../../data/store";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { SettingsHeader } from "./layout";
+import { confirmChange } from "../../lib/confirm-change";
 
 type Item = ProjectTemplate["tasks"][number];
 const swap = <T,>(list: T[], i: number, j: number) => {
@@ -133,9 +134,10 @@ export function TemplatesRoute() {
               disabled={!dirty || busy}
               onClick={async () => {
                 if (Object.values(draft).some((x) => x.tasks.some((y) => !y.title.trim()) || x.deliverables.some((y) => !y.name.trim()) || x.columns?.some((y) => !y.label.trim()))) return setError("Every task, deliverable and column needs a name.");
+                if (!(await confirmChange("Project templates", BUSINESSES.filter((b) => JSON.stringify(draft[b]) !== JSON.stringify(saved[b])).map((b) => ({ label: BUSINESS_LABEL[b] })), "New projects use them; ones already started keep their checklist."))) return;
                 setBusy(true);
                 try {
-                  const next = IS_DEMO ? draft : await api<Templates>("/project-templates", { method: "PUT", body: draft });
+                  const next = IS_DEMO ? draft : await api<Templates>("/project-templates", { method: "PUT", body: draft, confirmed: "asked" });
                   useCrm.setState({ templates: next });
                   setDraft(next);
                   toast("Templates saved · new projects will use them");

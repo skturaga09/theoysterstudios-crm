@@ -16,7 +16,7 @@ export function Input({ className, ...props }: ComponentProps<"input">) {
  * date box follows its locale and shows month first in US English. Type it, or pick it from the calendar button.
  * Same contract as a native date input: `value` / `defaultValue` and `e.target.value` are "YYYY-MM-DD" ("" = none).
  */
-function DateInput({ className, value, defaultValue, onChange, onBlur, min, max, disabled, type: _type, ...rest }: ComponentProps<"input">) {
+function DateInput({ className, value, defaultValue, onChange, onBlur, min, max, disabled, type: _type, onFocus, onKeyDown, ...rest }: ComponentProps<"input">) {
   const controlled = value !== undefined;
   const [own, setOwn] = useState(String(defaultValue ?? ""));
   const current = controlled ? String(value ?? "") : own;
@@ -24,9 +24,16 @@ function DateInput({ className, value, defaultValue, onChange, onBlur, min, max,
   useEffect(() => setText(toDmy(current)), [current]);
   const field = useRef<HTMLSpanElement>(null);
   const [picking, setPicking] = useState(false);
+  const sent = useRef<string | undefined>(undefined);
   const emit = (iso: string) => {
+    sent.current = iso;
     if (!controlled) setOwn(iso);
     onChange?.({ target: { value: iso }, currentTarget: { value: iso } } as unknown as ChangeEvent<HTMLInputElement>);
+  };
+  /** Sends what's typed, once: a short date (5/1/2026) or an emptied field counts when it's finished, not mid-edit. */
+  const finish = () => {
+    const iso = text.trim() ? fromDmy(text) : "";
+    if (iso !== undefined && iso !== current && iso !== sent.current) emit(iso);
   };
   return (
     <span ref={field} className={cn(base, "relative inline-flex items-center gap-1 pr-1", disabled && "opacity-60", className)}>
@@ -40,10 +47,13 @@ function DateInput({ className, value, defaultValue, onChange, onBlur, min, max,
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          const iso = e.target.value.trim() ? fromDmy(e.target.value) : "";
+          const iso = e.target.value.trim().length === 10 ? fromDmy(e.target.value) : undefined;
           if (iso !== undefined && iso !== current) emit(iso);
         }}
+        onFocus={(e) => { sent.current = undefined; onFocus?.(e); }}
+        onKeyDown={(e) => { if (e.key === "Enter") finish(); onKeyDown?.(e); }}
         onBlur={(e) => {
+          finish();
           setText(toDmy(current)); // a half-typed date snaps back
           onBlur?.({ ...e, target: { ...e.target, value: current } } as unknown as FocusEvent<HTMLInputElement>);
         }}

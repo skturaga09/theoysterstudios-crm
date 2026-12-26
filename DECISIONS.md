@@ -591,3 +591,12 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
   or form answers. A test reads every GET address as a marketer and fails if an amount or phone number comes back.
 - The client's portal link shows invoices and payments, so people who see only their own projects don't get it.
 - Leads, clients and chats can be given only to roles that see them (`leadOwners`).
+
+## A warning before every change, 26 Dec 2026
+- **Every update asks first**, showing the old and new value (`confirmChange`, `lib/confirm-change.tsx`); every delete keeps
+  its own red warning (`confirmDialog`). Cancel puts the old value back. Nothing is asked when nothing changed.
+- `api()` won't compile for a PATCH, PUT or DELETE without `confirmed`, so a new screen can't skip the warning by accident.
+  POSTs that change an existing record (invoice sent/paid/cancelled, credit note, new links) ask in their own screen.
+- **Not asked:** adding something new, Undo, and what the app does itself (marking a chat read).
+- ID and bank details name only the field, never the value. The client's portal and signing pages are unchanged.
+- Date fields save once a date is complete, not on each keystroke.

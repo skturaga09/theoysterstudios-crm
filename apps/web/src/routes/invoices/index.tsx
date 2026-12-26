@@ -13,6 +13,7 @@ import { api } from "../../lib/api";
 import { downloadCsv } from "../../lib/download";
 import { useCreateAction, useListNav } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
+import { type Change, confirmChange } from "../../lib/confirm-change";
 
 const TONE = { draft: "mute", sent: "mute", partial: "warn", paid: "ok", overdue: "risk", cancelled: "mute", credited: "mute" } as const;
 const LABEL = { draft: "Draft", sent: "Sent", partial: "Partially paid", paid: "Paid", overdue: "Overdue", cancelled: "Cancelled", credited: "Credited" } as const;
@@ -271,7 +272,8 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
   // Left to credit = taxable value not yet credited.
   const creditable = t.subtotal - (inv.credits ?? []).reduce((a, c) => a + c.taxablePaise, 0);
   /** Calls the API, then shows the invoice exactly as it was saved. */
-  const run = async (path: string, body: object | undefined, done: string) => {
+  const run = async (path: string, body: object | undefined, done: string, changes: Change[]) => {
+    if (!(await confirmChange(inv.number, changes))) return false;
     setBusy(true);
     try {
       const saved = await api<Invoice>(`/invoices/${inv.id}${path}`, { method: "POST", body });
@@ -328,7 +330,7 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!reason.trim()) return toast("Say why it's being cancelled");
-            if (await run("/cancel", { reason: reason.trim() }, `Cancelled ${inv.number}`)) setCancelling(false);
+            if (await run("/cancel", { reason: reason.trim() }, `Cancelled ${inv.number}`, [{ label: "Status", from: "Draft", to: "Cancelled" }, { label: "Reason", to: reason.trim() }])) setCancelling(false);
           }}
         >
           <Input aria-label="Reason for cancelling" autoFocus placeholder="Reason, e.g. wrong client" value={reason} onChange={(e) => setReason(e.target.value)} className="h-7 min-w-0 flex-1" />
@@ -343,7 +345,7 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
           <Button variant="ghost" size="sm" onClick={() => useUi.getState().openComposer("invoice", { invoiceId: inv.id })}>
             <Pencil strokeWidth={1.5} /> Edit
           </Button>
-          <Button variant="ink" size="sm" className="ml-auto" disabled={busy} onClick={() => void run("/send", undefined, `Marked ${inv.number} as sent`)}>
+          <Button variant="ink" size="sm" className="ml-auto" disabled={busy} onClick={() => void run("/send", undefined, `Marked ${inv.number} as sent`, [{ label: "Status", from: "Draft", to: "Sent" }])}>
             <Send strokeWidth={1.5} /> Mark as sent
           </Button>
         </>
@@ -356,6 +358,7 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
             if (!(v > 0)) return toast("Enter the amount to credit in rupees, before GST");
             if (rupees(v) > creditable) return toast(`At most ${formatFull(creditable)} is left to credit (before GST)`);
             if (!credit.reason.trim()) return toast("Say why the credit is being given");
+            if (!(await confirmChange(inv.number, [{ label: "Credit note, before GST", to: formatFull(rupees(v)) }, { label: "Reason", to: credit.reason.trim() }]))) return;
             setBusy(true);
             try {
               const res = await api<{ creditNote: CreditNote; invoice: Invoice }>(`/invoices/${inv.id}/credit-notes`, { method: "POST", body: { amountPaise: rupees(v), reason: credit.reason.trim() } });
@@ -386,7 +389,7 @@ function InvoiceActions({ inv }: { inv: Invoice }) {
             if (v === undefined || v < 0 || v + tdsPaise <= 0) return toast("Enter the amount received in rupees, for example 58,950");
             if (v + tdsPaise > t.due) return toast(`That's more than the ${formatFull(t.due)} still due`);
             const done = tdsPaise ? `${formatCompact(v)} received and ${formatCompact(tdsPaise)} TDS recorded` : `Payment of ${formatCompact(v)} recorded`;
-            if (await run("/payments", { amountPaise: v, ...(tdsPaise && { tdsPaise }) }, done)) { setAmount(""); setTds(""); }
+            if (await run("/payments", { amountPaise: v, ...(tdsPaise && { tdsPaise }) }, done, [{ label: "Payment received", to: formatFull(v) }, ...(tdsPaise ? [{ label: "TDS deducted", to: formatFull(tdsPaise) }] : []), { label: "Still due", from: formatFull(t.due), to: formatFull(t.due - v - tdsPaise) }])) { setAmount(""); setTds(""); }
           }}
         >
           <Input aria-label="Amount received in rupees" inputMode="decimal" placeholder={`₹${rupeesText(t.due)}`} value={amount} onChange={(e) => setAmount(e.target.value)} className="h-7 w-32 font-mono" />

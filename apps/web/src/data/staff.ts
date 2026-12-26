@@ -2,6 +2,7 @@ import type { STAFF_DOC_KINDS } from "@pinnacle/shared/schemas";
 import { toast } from "@pinnacle/ui";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { confirmChange, fieldLabel } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 import { auth } from "../lib/firebase";
 
@@ -30,8 +31,10 @@ export function useStaff(ref: StaffRef) {
 
   /** Saves the changed fields ("" clears one); resolves false and says why if a number doesn't look right. */
   const save = async (patch: StaffDetails) => {
+    // Names the fields only: these are ID and bank numbers.
+    if (!(await confirmChange("documents & payment details", Object.keys(patch).map((k) => ({ label: fieldLabel(k) }))))) return false;
     try {
-      setDetails(IS_DEMO ? { ...details, ...patch } : await api<StaffDetails>(path(ref), { method: "PUT", body: patch }));
+      setDetails(IS_DEMO ? { ...details, ...patch } : await api<StaffDetails>(path(ref), { method: "PUT", body: patch, confirmed: "asked" }));
       toast("Saved");
       return true;
     } catch (e) {
@@ -61,7 +64,7 @@ export function useStaff(ref: StaffRef) {
 
   const remove = async (doc: StaffDoc) => {
     try {
-      if (!IS_DEMO) await api(`/staff/files/${doc.id}`, { method: "DELETE" });
+      if (!IS_DEMO) await api(`/staff/files/${doc.id}`, { method: "DELETE", confirmed: "asked" });
       setFiles((xs) => xs.filter((x) => x.id !== doc.id));
       toast("Document deleted");
     } catch (e) {

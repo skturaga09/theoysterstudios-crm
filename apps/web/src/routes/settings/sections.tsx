@@ -15,6 +15,7 @@ import { api, ApiError } from "../../lib/api";
 import { fmtAgo } from "../../shell/sidebar";
 import { SettingsHeader } from "./layout";
 import razorpayIcon from "../../assets/integrations/razorpay-paymentspng.webp";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -92,9 +93,10 @@ export function WorkspaceRoute() {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!(await confirmChange("Workspace", changesBetween(saved, form)))) return;
           setBusy(true);
           try {
-            const next = await api<Workspace>("/workspace", { method: "PUT", body: form });
+            const next = await api<Workspace>("/workspace", { method: "PUT", body: form, confirmed: "asked" });
             useCrm.setState({ workspace: next });
             setForm(next); // show the cleaned-up values (e.g. "@" added, GSTIN upper-cased)
             setErrors({});
@@ -219,9 +221,10 @@ export function PipelineSettingsRoute() {
               disabled={!dirty || busy}
               onClick={async () => {
                 if (Object.values(draft).some((list) => list.some((x) => !x.label.trim()))) return setError("Every stage needs a name.");
+                if (!(await confirmChange("Pipeline stages", BUSINESSES.filter((b) => JSON.stringify(draft[b]) !== JSON.stringify(saved[b])).map((b) => ({ label: BUSINESS_LABEL[b] })), "The pipeline board changes for everyone."))) return;
                 setBusy(true);
                 try {
-                  const next = IS_DEMO ? draft : await api<Pipelines>("/pipelines", { method: "PUT", body: draft });
+                  const next = IS_DEMO ? draft : await api<Pipelines>("/pipelines", { method: "PUT", body: draft, confirmed: "asked" });
                   useCrm.setState({ pipelines: next });
                   setDraft(next);
                   toast("Stages saved");
@@ -444,7 +447,7 @@ export function RoutingRoute() {
   const move = (i: number, by: -1 | 1) => {
     const next = [...rules];
     [next[i], next[i + by]] = [next[i + by]!, next[i]!];
-    setRouting(next);
+    void setRouting(next);
   };
   return (
     <>
@@ -473,8 +476,8 @@ export function RoutingRoute() {
                       aria-label={`Delete rule ${i + 1}`}
                       onClick={async () => {
                         if (!(await confirmDialog({ title: `Delete rule ${i + 1}?`, body: "New leads stop being routed by it straight away.", confirm: "Delete rule" }))) return;
-                        setRouting(rules.filter((x) => x.id !== r.id));
-                        toast("Rule deleted", { action: { label: "Undo", onClick: () => setRouting(rules) } });
+                        void setRouting(rules.filter((x) => x.id !== r.id), true);
+                        toast("Rule deleted", { action: { label: "Undo", onClick: () => void setRouting(rules, true) } });
                       }}
                     >
                       <Trash2 strokeWidth={1.5} />
@@ -495,10 +498,10 @@ export function RoutingRoute() {
             if (!draft.channel && !draft.city.trim() && min === undefined) return toast("Pick at least one condition");
             if (draft.min.trim() && !(min && min > 0)) return toast("Enter the minimum value in rupees, for example 5,00,000");
             if (!owner(draft.ownerId)) return toast("Choose who gets these leads");
-            setRouting([
+            void setRouting([
               ...rules,
               { id: `r${Date.now()}`, channel: (draft.channel || undefined) as Channel | undefined, city: draft.city.trim() || undefined, minPaise: min, ownerId: draft.ownerId },
-            ]);
+            ], true); // a new rule, added last
             setDraft({ channel: "", city: "", min: "", ownerId: draft.ownerId });
             toast("Rule added");
           }}
@@ -549,13 +552,14 @@ export function NotificationsRoute() {
     api<NotificationPreferences>("/notification-preferences").then(setPrefs, (e) => toast(`Couldn't load notification settings — ${(e as Error).message}`)).finally(() => setLoaded(true));
   }, []);
   const set = async (kind: NotificationKind, value: boolean) => {
+    if (!(await confirmChange("My alerts", [{ label: EVENTS.find(([k]) => k === kind)![1], from: value ? "Off" : "On", to: value ? "On" : "Off" }]))) return;
     const before = prefs;
     const next = { app: { ...prefs.app, [kind]: value } };
     setPrefs(next);
     if (IS_DEMO) return;
     setSaving(kind);
     try {
-      setPrefs(await api<NotificationPreferences>("/notification-preferences", { method: "PUT", body: next }));
+      setPrefs(await api<NotificationPreferences>("/notification-preferences", { method: "PUT", body: next, confirmed: "asked" }));
     } catch (e) {
       setPrefs(before);
       toast(`Couldn't save — ${(e as Error).message}`);
@@ -838,7 +842,7 @@ export function DataRoute() {
                 className="bg-risk hover:bg-risk/90"
                 onClick={async () => {
                   try {
-                    await api(`/contacts/${contact.id}`, { method: "DELETE" });
+                    await api(`/contacts/${contact.id}`, { method: "DELETE", confirmed: "asked" });
                   } catch (e) {
                     return toast(`Couldn't delete — ${(e as Error).message}`);
                   }

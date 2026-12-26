@@ -9,6 +9,7 @@ import type { Deal } from "../../data/types";
 import { useUi } from "../../lib/ui-store";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 export const STAGE_TONE: Record<StageState, "mute" | "warn" | "risk" | "ok"> = { planned: "mute", due: "warn", overdue: "risk", invoiced: "warn", "part paid": "warn", paid: "ok" };
 const label = (st: StageState) => st[0]!.toUpperCase() + st.slice(1);
@@ -67,7 +68,10 @@ export function DealPayments({ deal }: { deal: Deal }) {
   const schedule = deal.schedule ?? [];
   const contact = s.contacts.find((c) => c.id === deal.contactId) ?? s.contacts.find((c) => c.companyId === deal.companyId);
   const total = schedule.reduce((a, m) => a + m.amountPaise, 0);
-  const change = (id: string, patch: Partial<(typeof schedule)[number]>) => setSchedule(deal.id, schedule.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  const change = async (id: string, patch: Partial<(typeof schedule)[number]>) => {
+    const stage = schedule.find((m) => m.id === id);
+    if (await confirmChange(`${deal.title} · ${stage?.label}`, changesBetween(stage, patch))) void setSchedule(deal.id, schedule.map((m) => (m.id === id ? { ...m, ...patch } : m)), true);
+  };
 
   return (
     <section>
@@ -76,7 +80,7 @@ export function DealPayments({ deal }: { deal: Deal }) {
         <>
           <p className="t-meta m-0 text-ink-3">No schedule yet. Accepting a quotation sets one, or use the standard plan for this deal's value.</p>
           {canPlan && deal.valuePaise > 0 && (
-            <Button size="sm" className="mt-2" onClick={() => setSchedule(deal.id, planFor(deal))}>Use the standard plan</Button>
+            <Button size="sm" className="mt-2" onClick={() => void setSchedule(deal.id, planFor(deal), true)}>Use the standard plan</Button>
           )}
         </>
       ) : (
@@ -97,7 +101,7 @@ export function DealPayments({ deal }: { deal: Deal }) {
                   {inv ? (
                     <Link to={`/invoices?open=${inv.id}`} className="font-mono fs-11.5 text-ink-2 hover:underline">{inv.number}</Link>
                   ) : (
-                    <Input type="date" aria-label={`${m.label} due`} disabled={!canPlan} value={m.dueDate ?? ""} onChange={(e) => change(m.id, { dueDate: e.target.value || undefined })} className="h-7 w-[140px] fs-12" />
+                    <Input type="date" aria-label={`${m.label} due`} disabled={!canPlan} value={m.dueDate ?? ""} onChange={(e) => void change(m.id, { dueDate: e.target.value || undefined })} className="h-7 w-[140px] fs-12" />
                   )}
                   <span className="ml-auto flex items-center gap-1">
                     {!inv && canInvoice && <><Button size="sm" onClick={() => void invoiceStage(deal.id, m.id)}>GST invoice</Button><Button size="sm" variant="ghost" onClick={() => void invoiceStage(deal.id, m.id, "cash")}>Cash bill</Button></>}
@@ -128,7 +132,7 @@ export function DealPayments({ deal }: { deal: Deal }) {
                     {!inv && canPlan && (
                       <Button size="icon-sm" variant="ghost" aria-label={`Remove ${m.label}`} onClick={async () => {
                         if (!(await confirmDialog({ title: `Remove “${m.label}”?`, body: `This payment stage (${formatFull(m.amountPaise)} + GST) comes off the schedule, Payments due and reminders.`, confirm: "Remove stage" }))) return;
-                        setSchedule(deal.id, schedule.filter((x) => x.id !== m.id));
+                        void setSchedule(deal.id, schedule.filter((x) => x.id !== m.id), true);
                       }}><Trash2 strokeWidth={1.5} /></Button>
                     )}
                   </span>

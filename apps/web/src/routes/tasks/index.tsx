@@ -15,6 +15,7 @@ import { IS_DEMO } from "../../lib/demo";
 import { useCreateAction, usePref } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
 import { Link } from "react-router";
+import { confirmChange } from "../../lib/confirm-change";
 
 const statusOf = (t: Task): TaskStatus => (t.done ? "done" : (t.status ?? "todo"));
 
@@ -224,11 +225,11 @@ function useTaskBits(t: Task) {
   return {
     finishing,
     done: t.done || finishing,
-    toggle: () => {
-      if (t.done) return s.toggleTask(t.id);
-      if (finishing) return;
+    toggle: async () => {
+      if (t.done) return void s.toggleTask(t.id);
+      if (finishing || !(await confirmChange(t.title, [{ label: "Status", from: TASK_STATUS_LABEL[statusOf(t)], to: TASK_STATUS_LABEL.done }]))) return;
       setFinishing(true);
-      window.setTimeout(() => s.toggleTask(t.id), 650);
+      window.setTimeout(() => void s.toggleTask(t.id, true), 650);
     },
     assignee: s.members.find((m) => m.id === t.assigneeId),
     company: s.companies.find((c) => c.id === clientOf(t)),
@@ -243,10 +244,9 @@ function RemindToggle({ t }: { t: Task }) {
       <button
         aria-pressed={!!t.remind}
         aria-label="Calendar reminder"
-        onClick={(e) => {
+        onClick={async (e) => {
           e.stopPropagation();
-          useCrm.getState().updateTask(t.id, { remind: !t.remind });
-          toast(t.remind ? "Reminder removed" : IS_DEMO ? `Reminder set in Google Calendar · ${dueLabel(t)}` : "Reminder saved · it goes to Google Calendar once Calendar is connected");
+          if (await useCrm.getState().updateTask(t.id, { remind: !t.remind })) toast(t.remind ? "Reminder removed" : IS_DEMO ? `Reminder set in Google Calendar · ${dueLabel(t)}` : "Reminder saved · it goes to Google Calendar once Calendar is connected");
         }}
         className={cn("grid size-7 place-items-center rounded-control hover:bg-hover", t.remind ? "text-ink" : "text-ink-3")}
       >

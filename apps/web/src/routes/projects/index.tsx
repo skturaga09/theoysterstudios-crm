@@ -49,6 +49,7 @@ import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { useFreelancers, usePeople } from "../../data/people";
 import { trackSpotlight } from "../../lib/spotlight";
+import { type Change, changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const DELIVERABLE_LABEL: Record<DeliverableStatus, string> = { pending: "Pending", in_progress: "In progress", delivered: "Delivered" };
 const PRIORITY_TONE: Record<Priority, "mute" | "warn" | "risk"> = { low: "mute", normal: "mute", high: "warn", urgent: "risk" };
@@ -93,7 +94,7 @@ function DeleteProject({ p, taskCount }: { p: Project; taskCount: number }) {
         });
         if (!sure) return;
         try {
-          if (!IS_DEMO) await api(`/projects/${p.id}`, { method: "DELETE" });
+          if (!IS_DEMO) await api(`/projects/${p.id}`, { method: "DELETE", confirmed: "asked" });
           useCrm.setState((s) => ({ projects: s.projects.filter((x) => x.id !== p.id), tasks: s.tasks.filter((t) => t.projectId !== p.id) }));
           toast("Project deleted");
           navigate("/projects");
@@ -107,11 +108,14 @@ function DeleteProject({ p, taskCount }: { p: Project; taskCount: number }) {
   );
 }
 
+/** Saves changes to a project after a warning. `asked`: already shown, or it only adds something. */
+type SetProject = (patch: Partial<Project>, asked?: boolean) => Promise<boolean>;
+
 /**
  * A new wedding date moves the checklist with it: open tasks and pending deliverables that the template counts from
  * the event shift by the same number of days. Ones counted from the booking stay put.
  */
-function moveDate(p: Project, tasks: Task[], next?: string) {
+async function moveDate(p: Project, tasks: Task[], next?: string) {
   const s = useCrm.getState();
   const shift = p.dueDate && next ? Math.round((Date.parse(next) - Date.parse(p.dueDate)) / 86400_000) : 0;
   if (!shift) return s.updateProject(p.id, { dueDate: next });
@@ -119,9 +123,13 @@ function moveDate(p: Project, tasks: Task[], next?: string) {
   const taskTitles = new Set(t.tasks.filter((x) => x.from === "event").map((x) => x.title));
   const deliverableNames = new Set(t.deliverables.filter((x) => x.from === "event").map((x) => x.name));
   const moving = tasks.filter((x) => !x.done && taskTitles.has(x.title));
-  for (const x of moving) s.updateTask(x.id, { dueAt: dueOn(addDays(istDay(x.dueAt), shift)) });
+  const movingToo = p.deliverables.filter((d) => d.status !== "delivered" && d.dueDate && deliverableNames.has(d.name)).length;
+  const days = `${Math.abs(shift)} ${Math.abs(shift) === 1 ? "day" : "days"} ${shift > 0 ? "later" : "earlier"}`;
+  const note = moving.length + movingToo ? `${moving.length} open ${moving.length === 1 ? "task" : "tasks"} and ${movingToo} ${movingToo === 1 ? "deliverable" : "deliverables"} counted from this date move ${days} too.` : undefined;
+  if (!(await confirmChange(p.name, changesBetween(p, { dueDate: next }), note))) return;
+  for (const x of moving) void s.updateTask(x.id, { dueAt: dueOn(addDays(istDay(x.dueAt), shift)) }, true);
   const deliverables = p.deliverables.map((d) => (d.status !== "delivered" && d.dueDate && deliverableNames.has(d.name) ? { ...d, dueDate: addDays(d.dueDate, shift) } : d));
-  s.updateProject(p.id, { dueDate: next, deliverables });
+  void s.updateProject(p.id, { dueDate: next, deliverables }, true);
   toast(`Moved ${moving.length} ${moving.length === 1 ? "task" : "tasks"} ${shift > 0 ? "later" : "earlier"} by ${Math.abs(shift)} ${Math.abs(shift) === 1 ? "day" : "days"}`);
 }
 const overdue = (t: Task) => !t.done && +new Date(t.dueAt) < Date.now();
@@ -277,7 +285,7 @@ export function ProjectRoute() {
         action={<Button asChild><Link to="/projects">All projects</Link></Button>}
       />
     );
-  const set = (patch: Partial<Project>) => useCrm.getState().updateProject(p.id, patch);
+  const set: SetProject = (patch, asked) => useCrm.getState().updateProject(p.id, patch, asked);
   const client = s.companies.find((c) => c.id === p.companyId);
   const deal = s.deals.find((d) => d.id === p.dealId);
   const tasks = s.tasks.filter((t) => t.projectId === p.id).sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt));
@@ -325,7 +333,7 @@ export function ProjectRoute() {
               <span className="t-meta text-ink-3">Started</span>
               <Input type="date" aria-label="Start date" value={p.startDate ?? ""} onChange={(e) => set({ startDate: e.target.value || undefined })} />
               <span className="t-meta text-ink-3">{wedding ? "Wedding date" : "Due"}</span>
-              <Input type="date" aria-label="Due date" value={p.dueDate ?? ""} onChange={(e) => moveDate(p, tasks, e.target.value || undefined)} />
+              <Input type="date" aria-label="Due date" value={p.dueDate ?? ""} onChange={(e) => void moveDate(p, tasks, e.target.value || undefined)} />
               {wedding && (
                 <>
                   <span className="t-meta text-ink-3">Guests</span>
@@ -510,7 +518,7 @@ async function addColumn(business: Project["business"], label: string) {
   const templates = useCrm.getState().templates;
   const t = templates[business];
   const draft = { ...templates, [business]: { ...t, columns: [...(t.columns ?? []), { id: newId("col"), label }] } };
-  const next = IS_DEMO ? draft : await api<typeof templates>("/project-templates", { method: "PUT", body: draft });
+  const next = IS_DEMO ? draft : await api<typeof templates>("/project-templates", { method: "PUT", body: draft, confirmed: "adds" });
   useCrm.setState({ templates: next });
 }
 
@@ -533,15 +541,16 @@ function crewTask(p: Project, tasks: Task[], before: ProjectEvent, after: Projec
   toast(`Added a task to book and confirm the ${after.name} crew`);
 }
 
-function Functions({ p, set, tasks }: { p: Project; set: (patch: Partial<Project>) => void; tasks: Task[] }) {
+function Functions({ p, set, tasks }: { p: Project; set: SetProject; tasks: Task[] }) {
   const columns = useCrm((s) => s.templates[p.business].columns) ?? [];
   const canAddColumn = useAccess("projects") === "edit";
   const [column, setColumn] = useState<string>();
   const freelancers = useFreelancers();
   const crewNames = [...new Set([...freelancers.map((f) => f.name), ...useCrm.getState().members.map((m) => m.name.split(" ")[0]!)])];
-  const change = (id: string, patch: Partial<ProjectEvent>) => {
+  const change = async (id: string, patch: Partial<ProjectEvent>, changes?: Change[]) => {
     const before = p.events.find((e) => e.id === id);
-    set({ events: p.events.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
+    if (!(await confirmChange(`${p.name} · ${before?.name}`, changes ?? changesBetween(before, patch)))) return;
+    void set({ events: p.events.map((e) => (e.id === id ? { ...e, ...patch } : e)) }, true);
     if (before) crewTask(p, tasks, before, { ...before, ...patch });
   };
   const text = (e: ProjectEvent, key: "venue" | "duration" | "addOns") => ({
@@ -570,7 +579,7 @@ function Functions({ p, set, tasks }: { p: Project; set: (patch: Partial<Project
               <Input type="date" aria-label={`${e.name} date`} value={e.date ?? ""} onChange={(x) => change(e.id, { date: x.target.value || undefined })} className="h-8 w-[150px]" />
               <Input aria-label={`${e.name} duration`} placeholder="Duration, e.g. 6 hrs" {...text(e, "duration")} className="h-8 w-[170px]" />
               <Input aria-label={`${e.name} venue`} placeholder="Venue" {...text(e, "venue")} className="h-8 min-w-0 flex-1 basis-[160px]" />
-              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${e.name}?`, body: "This function, with its date, venue and crew counts, comes off the project.", confirm: "Remove function" })) set({ events: p.events.filter((x) => x.id !== e.id) }); }}><Trash2 strokeWidth={1.5} /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${e.name}?`, body: "This function, with its date, venue and crew counts, comes off the project.", confirm: "Remove function" })) void set({ events: p.events.filter((x) => x.id !== e.id) }, true); }}><Trash2 strokeWidth={1.5} /></Button>
             </div>
             <div className="mt-2 flex flex-col gap-2 pl-1">
               <CrewSlot label="Photographers" count={e.photo} names={e.photoCrew} onChange={(photo, photoCrew) => change(e.id, { photo, photoCrew })} />
@@ -590,7 +599,7 @@ function Functions({ p, set, tasks }: { p: Project; set: (patch: Partial<Project
                       const v = x.target.value.trim();
                       if (v === (e.extra?.[c.id] ?? "")) return;
                       const { [c.id]: _, ...rest } = e.extra ?? {};
-                      change(e.id, { extra: v ? { ...rest, [c.id]: v } : rest });
+                      void change(e.id, { extra: v ? { ...rest, [c.id]: v } : rest }, [{ label: c.label, from: e.extra?.[c.id] || "empty", to: v || "empty" }]);
                     }}
                     className="h-8 min-w-0 flex-1"
                   />
@@ -600,7 +609,7 @@ function Functions({ p, set, tasks }: { p: Project; set: (patch: Partial<Project
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="ghost" className="mt-2" onClick={() => set({ events: [...p.events, { id: newId("e"), name: p.events.length ? "Function" : "Wedding" }] })}>
+      <Button size="sm" variant="ghost" className="mt-2" onClick={() => set({ events: [...p.events, { id: newId("e"), name: p.events.length ? "Function" : "Wedding" }] }, true)}>
         <Plus strokeWidth={1.5} /> Add function
       </Button>
       {canAddColumn && column === undefined && (
@@ -752,9 +761,12 @@ function Comments({ t }: { t: Task }) {
   );
 }
 
-function Deliverables({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }) {
+function Deliverables({ p, set }: { p: Project; set: SetProject }) {
   const window_ = deliveryWindow(p.selectionDate);
-  const change = (id: string, patch: Partial<Project["deliverables"][number]>) => set({ deliverables: p.deliverables.map((d) => (d.id === id ? { ...d, ...patch } : d)) });
+  const change = async (id: string, patch: Partial<Project["deliverables"][number]>) => {
+    const was = p.deliverables.find((d) => d.id === id);
+    if (await confirmChange(`${p.name} · ${was?.name}`, changesBetween(was, patch))) void set({ deliverables: p.deliverables.map((d) => (d.id === id ? { ...d, ...patch } : d)) }, true);
+  };
   return (
     <section>
       <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Deliverables · {p.deliverables.filter((d) => d.status === "delivered").length}/{p.deliverables.length} delivered</h2>
@@ -772,18 +784,18 @@ function Deliverables({ p, set }: { p: Project; set: (patch: Partial<Project>) =
               {DELIVERABLE_STATUSES.map((x) => <option key={x} value={x}>{DELIVERABLE_LABEL[x]}</option>)}
             </Select>
             <span className="w-full sm:w-[220px]"><UrlField value={d.url} label={`${d.name} link`} placeholder="Drive / gallery link" onSave={(url) => change(d.id, { url })} /></span>
-            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${d.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${d.name}?`, body: "This deliverable and its status and link come off the project.", confirm: "Remove deliverable" })) set({ deliverables: p.deliverables.filter((x) => x.id !== d.id) }); }}><Trash2 strokeWidth={1.5} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${d.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${d.name}?`, body: "This deliverable and its status and link come off the project.", confirm: "Remove deliverable" })) void set({ deliverables: p.deliverables.filter((x) => x.id !== d.id) }, true); }}><Trash2 strokeWidth={1.5} /></Button>
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="ghost" className="mt-2" onClick={() => set({ deliverables: [...p.deliverables, { id: newId("d"), name: "New deliverable", status: "pending" }] })}>
+      <Button size="sm" variant="ghost" className="mt-2" onClick={() => set({ deliverables: [...p.deliverables, { id: newId("d"), name: "New deliverable", status: "pending" }] }, true)}>
         <Plus strokeWidth={1.5} /> Add deliverable
       </Button>
     </section>
   );
 }
 
-function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }) {
+function Crew({ p, set }: { p: Project; set: SetProject }) {
   const members = useCrm((s) => s.members);
   const freelancers = useFreelancers();
   // "m:<id>" a team member, "f:<id>" a freelancer.
@@ -813,14 +825,14 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
                   key={`fee${c.feePaise ?? ""}`}
                   defaultValue={c.feePaise ? String(c.feePaise / 100) : ""}
                   placeholder="Fee ₹"
-                  onBlur={(e) => {
+                  onBlur={async (e) => {
                     const v = e.target.value.trim() ? parseRupees(e.target.value) : undefined;
-                    if (v !== c.feePaise) set({ crew: p.crew.map((x, k) => (k === i ? { ...x, feePaise: v } : x)) });
+                    if (v !== c.feePaise && (await confirmChange(`${p.name} · ${name}`, changesBetween(c, { feePaise: v })))) void set({ crew: p.crew.map((x, k) => (k === i ? { ...x, feePaise: v } : x)) }, true);
                   }}
                   className="h-8 w-[110px] font-mono"
                 />
               )}
-              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} onClick={async () => { if (await confirmDialog({ title: `Take ${name} off the team?`, body: "They come off this project's team, with any fee agreed here. Payments already made stay in Expenses.", confirm: "Remove from team" })) set({ crew: p.crew.filter((_, k) => k !== i) }); }}><Trash2 strokeWidth={1.5} /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} onClick={async () => { if (await confirmDialog({ title: `Take ${name} off the team?`, body: "They come off this project's team, with any fee agreed here. Payments already made stay in Expenses.", confirm: "Remove from team" })) void set({ crew: p.crew.filter((_, k) => k !== i) }, true); }}><Trash2 strokeWidth={1.5} /></Button>
             </li>
           );
         })}
@@ -832,7 +844,7 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
           if (!who || !role.trim()) return toast("Pick a person and their role");
           const [kind, id] = who.split(":") as ["m" | "f", string];
           const feePaise = kind === "f" && fee.trim() ? parseRupees(fee) : undefined;
-          set({ crew: [...p.crew, kind === "m" ? { memberId: id, role: role.trim() } : { freelancerId: id, role: role.trim(), ...(feePaise && { feePaise }) }] });
+          set({ crew: [...p.crew, kind === "m" ? { memberId: id, role: role.trim() } : { freelancerId: id, role: role.trim(), ...(feePaise && { feePaise }) }] }, true);
           setWho("");
           setRole("");
           setFee("");
@@ -858,7 +870,7 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
   );
 }
 
-function Links({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }) {
+function Links({ p, set }: { p: Project; set: SetProject }) {
   const [draft, setDraft] = useState({ label: "", url: "" });
   const [driveBusy, setDriveBusy] = useState(false);
   const drive = p.links.find((l) => l.label === "Google Drive folder");
@@ -895,10 +907,10 @@ function Links({ p, set }: { p: Project; set: (patch: Partial<Project>) => void 
           <li key={i} className="flex items-center gap-2 border-b border-line py-2 last:border-0">
             <a href={l.url} target="_blank" rel="noreferrer" className="t-dense min-w-0 flex-1 truncate hover:underline">{l.label}</a>
             <label className="flex items-center gap-1 fs-11.5 text-ink-3" title="Show this link in the client's portal">
-              <input type="checkbox" checked={!!l.client} onChange={(e) => set({ links: p.links.map((x, k) => (k === i ? { ...x, client: e.target.checked || undefined } : x)) })} className="size-3.5 accent-[var(--ink)]" />
+              <input type="checkbox" checked={!!l.client} onChange={async (e) => { const client = e.target.checked || undefined; if (await confirmChange(`${p.name} · ${l.label}`, [{ label: "Client can see it", from: l.client ? "Yes" : "No", to: client ? "Yes" : "No" }])) void set({ links: p.links.map((x, k) => (k === i ? { ...x, client } : x)) }, true); }} className="size-3.5 accent-[var(--ink)]" />
               Client sees
             </label>
-            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} onClick={async () => { if (await confirmDialog({ title: `Remove the link “${l.label}”?`, body: "It comes off this project (and the client's page, if they could see it). The file or page itself isn't touched.", confirm: "Remove link" })) set({ links: p.links.filter((_, k) => k !== i) }); }}><Trash2 strokeWidth={1.5} /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${l.label}`} onClick={async () => { if (await confirmDialog({ title: `Remove the link “${l.label}”?`, body: "It comes off this project (and the client's page, if they could see it). The file or page itself isn't touched.", confirm: "Remove link" })) void set({ links: p.links.filter((_, k) => k !== i) }, true); }}><Trash2 strokeWidth={1.5} /></Button>
           </li>
         ))}
         {!p.links.length && <li className="t-dense text-ink-3">Drive folders, shot lists, briefs, galleries…</li>}
@@ -908,7 +920,7 @@ function Links({ p, set }: { p: Project; set: (patch: Partial<Project>) => void 
         onSubmit={(e) => {
           e.preventDefault();
           if (!draft.label.trim() || !/^https?:\/\/\S+$/.test(draft.url.trim())) return toast("Name the link and give a full web address, starting https://");
-          set({ links: [...p.links, { label: draft.label.trim(), url: draft.url.trim() }] });
+          set({ links: [...p.links, { label: draft.label.trim(), url: draft.url.trim() }] }, true);
           setDraft({ label: "", url: "" });
         }}
       >
@@ -961,6 +973,7 @@ function ClientPortal({ p, canShare }: { p: Project; canShare: boolean }) {
     );
   }, [p.id, site]);
   const make = async (reset = false) => {
+    if (reset && !(await confirmChange(p.name, [{ label: "Client link", to: "A new link" }], "The link you shared stops working at once; send the client the new one."))) return;
     setBusy(true);
     try {
       if (IS_DEMO) setLink({ url: `${site}/portal/demo`, loaded: true });
@@ -978,7 +991,7 @@ function ClientPortal({ p, canShare }: { p: Project; canShare: boolean }) {
   const off = async () => {
     setBusy(true);
     try {
-      if (!IS_DEMO) await api(`/projects/${p.id}/portal`, { method: "DELETE" });
+      if (!IS_DEMO) await api(`/projects/${p.id}/portal`, { method: "DELETE", confirmed: "asked" });
       setLink({ loaded: true });
       toast("Client link turned off");
     } catch (e) {
@@ -1054,7 +1067,7 @@ function Services({ p }: { p: Project }) {
 }
 
 /** Marketing: the campaign brief and the retainer's monthly cycle (each month's checklist and deliverables). */
-function Campaign({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }) {
+function Campaign({ p, set }: { p: Project; set: SetProject }) {
   const [busy, setBusy] = useState(false);
   const cycles = p.cycles ?? [];
   const monthLabel = (m: string) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });

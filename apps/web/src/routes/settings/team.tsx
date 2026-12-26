@@ -8,6 +8,7 @@ import { api } from "../../lib/api";
 import { useMe } from "../../data/store";
 import type { SessionMember as Member } from "../../lib/session";
 import { SettingsHeader } from "./layout";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const SIGN_IN_URL = window.location.origin;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -196,8 +197,9 @@ function MemberRow({ m, isMe, canEdit, lastAdmin, onChange }: { m: Member; isMe:
               title={lastAdmin ? "Add another admin before changing this role." : undefined}
               onChange={async (e) => {
                 const role = e.target.value as Role;
+                if (!(await confirmChange(m.name, changesBetween(m, { role }), "It changes which screens and records they can see, straight away."))) return;
                 try {
-                  await api(`/members/${m.id}`, { method: "PATCH", body: { role } });
+                  await api(`/members/${m.id}`, { method: "PATCH", body: { role }, confirmed: "asked" });
                   toast(`${m.name} is now ${ROLE_LABEL[role]}`);
                 } catch (err) {
                   toast(`Couldn't change role: ${(err as Error).message}`);
@@ -247,7 +249,7 @@ function MemberRow({ m, isMe, canEdit, lastAdmin, onChange }: { m: Member; isMe:
                 className="bg-risk hover:bg-risk/90"
                 onClick={async () => {
                   try {
-                    await api(`/members/${m.id}`, { method: "DELETE" });
+                    await api(`/members/${m.id}`, { method: "DELETE", confirmed: "asked" });
                     const restore = () => void api("/members", { method: "POST", body: { email: m.email, name: m.name, role: m.role } }).then(onChange, (err: Error) => toast(`Couldn't undo: ${err.message}`));
                     toast(`Removed ${m.name}`, { action: { label: "Undo", onClick: restore } });
                   } catch (err) {

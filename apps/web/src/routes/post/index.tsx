@@ -10,6 +10,7 @@ import { addContent, refreshContent, updateContent, useContentItems, type Conten
 import { useAccess, useCrm, useIsEditor } from "../../data/store";
 import { useCreateAction } from "../../lib/hooks";
 import { FullText, noTipOnFocus, STATUS_STYLE } from "../marketing/content";
+import { confirmChange } from "../../lib/confirm-change";
 
 type LinkKey = "rawUrl" | "scriptUrl" | "referenceUrl" | "driveUrl";
 const LINKS: { key: LinkKey; label: string }[] = [
@@ -152,7 +153,7 @@ export function PostProductionRoute() {
                         : <span className={cn("px-1 font-mono fs-12 whitespace-nowrap", late(c) ? "font-medium text-risk" : "text-ink-2")}>{c.deadline ? `${shortDay(c.deadline)}${late(c) ? " · late" : ""}` : "—"}</span>}
                     </td>
                     <td className="px-1 py-1">
-                      <select aria-label={`Status of ${c.title}`} value={postStatus(c.status)} onChange={(e) => updateContent(c.id, { status: e.target.value as ContentStatus })} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[postStatus(c.status)])}>
+                      <select aria-label={`Status of ${c.title}`} value={postStatus(c.status)} onChange={async (e) => { const status = e.target.value as ContentStatus; if (await confirmChange(c.title, [{ label: "Status", from: POST_STATUS_LABEL[c.status], to: POST_STATUS_LABEL[status] }])) void updateContent(c.id, { status }, true); }} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[postStatus(c.status)])}>
                         {POST_STATUSES.map((s) => <option key={s} value={s}>{POST_STATUS_LABEL[s]}</option>)}
                       </select>
                     </td>
@@ -161,7 +162,7 @@ export function PostProductionRoute() {
                       <td className="px-1 py-1">
                         <Button size="icon-sm" variant="ghost" aria-label={`Take ${c.title} off this list`} title="Take off this list" onClick={async () => {
                           const sure = await confirmDialog({ title: `Take “${c.title}” off Post production?`, body: "Its PP number, editor and deadline are cleared and the editor stops seeing it. The post itself stays on the client's content calendar.", confirm: "Take off the list" });
-                          if (sure) updateContent(c.id, { postNo: undefined, editorId: undefined, deadline: undefined });
+                          if (sure) void updateContent(c.id, { postNo: undefined, editorId: undefined, deadline: undefined }, true);
                         }}><X strokeWidth={1.5} /></Button>
                       </td>
                     )}
@@ -195,7 +196,7 @@ function LinkCell({ item: c, field, label, canEdit }: { item: ContentItem; field
     if (v === undefined || v === (url ?? "")) return;
     if (v && !isUrl(v)) return void toast("Paste a full link, starting https://");
     if (!v && !(await confirmDialog({ title: `Remove the ${label.toLowerCase()} link?`, body: `It comes off “${c.title}”. The file itself isn't touched.`, confirm: "Remove link" }))) return;
-    updateContent(c.id, { [field]: v || undefined });
+    void updateContent(c.id, { [field]: v || undefined }, !v); // removing it has asked already
   };
   if (!url) return canEdit ? <Button size="icon-sm" variant="ghost" className="text-ink-3" aria-label={`Add ${label.toLowerCase()} link to ${c.title}`} title="Add link" onClick={() => void change()}><Plus strokeWidth={1.5} /></Button> : <span className="px-1.5 text-ink-3">—</span>;
   return (
@@ -226,7 +227,7 @@ function AddVideo({ editors, onDone }: { editors: { id: string; label: string }[
     <form
       id="post-form"
       className="flex flex-col gap-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (!companyId) return setError("Choose the client");
         if (!postId && !title.trim()) return setError("Give the video a title");
@@ -234,7 +235,7 @@ function AddVideo({ editors, onDone }: { editors: { id: string; label: string }[
         const given = Object.fromEntries(Object.entries(links).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
         if (Object.values(given).some((v) => !isUrl(v as string))) return setError("Paste full links, starting https://");
         const patch = { editorId, ...(deadline && { deadline }), ...given };
-        if (postId) updateContent(postId, patch);
+        if (postId) { if (!(await updateContent(postId, patch))) return; }
         else void addContent({ companyId, title: title.trim(), type: "Reel", status: "planning", month: istDay(new Date().toISOString()).slice(0, 7), ...patch });
         onDone();
       }}

@@ -1,8 +1,11 @@
+import { formatFull } from "@pinnacle/shared";
 import { toast } from "@pinnacle/ui";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
+import { useCrm } from "./store";
 import type { Freelancer } from "./types";
 
 /** Freelancers and salaries: loaded when a screen needs them, not with everything else. */
@@ -32,11 +35,13 @@ export async function loadPeople(withSalaries: boolean) {
 
 export async function saveFreelancer(f: Partial<Freelancer> & { name: string }) {
   const body = Object.fromEntries(Object.entries(f).filter(([k]) => k !== "id" && k !== "createdAt").map(([k, v]) => [k, v === "" ? null : v]));
+  const was = usePeople.getState().freelancers.find((x) => x.id === f.id);
+  if (was && !(await confirmChange(was.name, changesBetween(was, f)))) return;
   try {
     const saved = IS_DEMO
       ? ({ ...f, id: f.id ?? `f-${Date.now()}`, createdAt: f.createdAt ?? new Date().toISOString() } as Freelancer)
       : f.id
-        ? await api<Freelancer>(`/freelancers/${f.id}`, { method: "PATCH", body })
+        ? await api<Freelancer>(`/freelancers/${f.id}`, { method: "PATCH", body, confirmed: "asked" })
         : await api<Freelancer>("/freelancers", { method: "POST", body: Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null)) });
     usePeople.setState((s) => ({ freelancers: f.id ? s.freelancers.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...s.freelancers] }));
     return saved;
@@ -48,7 +53,7 @@ export async function saveFreelancer(f: Partial<Freelancer> & { name: string }) 
 /** Remove a freelancer or employee (their KYC details and documents go too). */
 export async function removeFreelancer(id: string) {
   try {
-    if (!IS_DEMO) await api(`/freelancers/${id}`, { method: "DELETE" });
+    if (!IS_DEMO) await api(`/freelancers/${id}`, { method: "DELETE", confirmed: "asked" });
     usePeople.setState((s) => ({ freelancers: s.freelancers.filter((f) => f.id !== id), salaries: Object.fromEntries(Object.entries(s.salaries).filter(([k]) => k !== id)) }));
     return true;
   } catch (e) {
@@ -56,14 +61,18 @@ export async function removeFreelancer(id: string) {
   }
 }
 
-export async function setSalary(memberId: string, monthlyPaise: number) {
+/** `asked`: a new employee's first salary, nothing to warn about. False if cancelled. */
+export async function setSalary(memberId: string, monthlyPaise: number, asked?: boolean) {
   const prev = usePeople.getState().salaries;
+  const name = usePeople.getState().freelancers.find((x) => x.id === memberId)?.name ?? useCrm.getState().members.find((m) => m.id === memberId)?.name ?? "this person";
+  if (!asked && !(await confirmChange(name, [{ label: "Monthly salary", from: prev[memberId] ? formatFull(prev[memberId]) : "empty", to: monthlyPaise ? formatFull(monthlyPaise) : "empty" }]))) return false;
   usePeople.setState({ salaries: { ...prev, [memberId]: monthlyPaise } });
-  if (IS_DEMO) return;
-  await api(`/salaries/${memberId}`, { method: "PUT", body: { monthlyPaise } }).catch((e: Error) => {
+  if (IS_DEMO) return true;
+  await api(`/salaries/${memberId}`, { method: "PUT", body: { monthlyPaise }, confirmed: "asked" }).catch((e: Error) => {
     usePeople.setState({ salaries: prev });
     toast(`Couldn't save the salary — ${e.message}`);
   });
+  return true;
 }
 
 /** The freelancer list, loaded the first time a screen asks for it. */

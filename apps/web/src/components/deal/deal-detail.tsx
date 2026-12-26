@@ -78,10 +78,9 @@ export function NextStep({ deal }: { deal: Deal }) {
       </div>
       {editing ? (
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            update(deal.id, { nextStep: text.trim() });
-            setEditing(false);
+            if (await update(deal.id, { nextStep: text.trim() })) setEditing(false);
           }}
           className="flex flex-col gap-2"
         >
@@ -123,9 +122,9 @@ export function DealProperties({ deal }: { deal: Deal }) {
         <Select
           aria-label="Owner"
           value={deal.ownerId}
-          onChange={(e) => {
-            s.updateDeal(deal.id, { ownerId: e.target.value });
-            toast(`Owner changed to ${s.members.find((m) => m.id === e.target.value)?.name}`);
+          onChange={async (e) => {
+            const ownerId = e.target.value;
+            if (await s.updateDeal(deal.id, { ownerId })) toast(`Owner changed to ${s.members.find((m) => m.id === ownerId)?.name}`);
           }}
         >
           {leadOwners(s.members, deal.ownerId).map((m) => (
@@ -199,8 +198,8 @@ export function DealProperties({ deal }: { deal: Deal }) {
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => {
-                s.updateDeal(deal.id, { nextFollowUpAt: null });
+              onClick={async () => {
+                if (!(await s.updateDeal(deal.id, { nextFollowUpAt: null }))) return;
                 s.addActivity({ type: "call", dealId: deal.id, companyId: deal.companyId, text: "followed up" });
               }}
             >

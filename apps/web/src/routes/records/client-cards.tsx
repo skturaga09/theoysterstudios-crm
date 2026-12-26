@@ -12,6 +12,7 @@ import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import type { Company, Task } from "../../data/types";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
+import { confirmChange } from "../../lib/confirm-change";
 
 type State = ReturnType<typeof useCrm.getState>;
 
@@ -80,6 +81,7 @@ async function cardImage(file: File): Promise<string> {
 }
 
 export async function uploadClientPhoto(c: Company, file: File) {
+  if (c.photo && !(await confirmChange(c.name, [{ label: "Photo" }], "The new photo replaces the current one."))) return;
   try {
     const dataUrl = await cardImage(file);
     if (dataUrl.length > 540_000) throw new Error("That photo is too large even after shrinking");

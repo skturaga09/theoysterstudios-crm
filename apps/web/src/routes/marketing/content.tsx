@@ -1,5 +1,5 @@
-import { COLUMN_TYPE_LABEL, type ColumnType, CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, fromDmy, istDay, type ContentStatus } from "@pinnacle/shared";
-import { Button, cn, Input, Segmented, Select, Sheet, Textarea, textChoiceDialog, toast, Tooltip, confirmDialog } from "@pinnacle/ui";
+import { COLUMN_TYPE_LABEL, type ColumnType, CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, fromDmy, istDay, toDmy, type ContentStatus } from "@pinnacle/shared";
+import { Button, cn, Input, Segmented, Select, Sheet, Textarea, confirmClosed, textChoiceDialog, toast, Tooltip, confirmDialog } from "@pinnacle/ui";
 import { CalendarDays, ChevronLeft, ChevronRight, Columns3, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { addContent, monthOf, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
@@ -8,6 +8,7 @@ import type { Company } from "../../data/types";
 import { saveCompany } from "./index";
 import { usePref } from "../../lib/hooks";
 import { PreviewLink } from "../../components/task-links";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 /** Each status's colour, used by the table, calendar and kanban alike. */
 export const STATUS_STYLE: Record<ContentStatus, string> = {
@@ -42,14 +43,15 @@ const COLUMN_HELP: Record<ColumnType, string> = { text: "", date: "Type a date l
 function ExtraField({ item: c, col, className, readOnly, ...rest }: { item: ContentItem; col: { id: string; label: string; type?: ColumnType }; className?: string; readOnly?: boolean; onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void; "data-cell"?: string }) {
   const type = col.type ?? "text";
   const v = c.extra?.[col.id] ?? "";
-  const save = (next: string) => {
-    if (next === v) return;
+  const shown = (x: string) => (type === "date" ? toDmy(x) || x : x) || "empty";
+  const save = async (next: string) => {
+    if (next === v || !(await confirmChange(c.title, [{ label: col.label, from: shown(v), to: shown(next) }]))) return;
     const { [col.id]: _, ...others } = c.extra ?? {};
-    updateContent(c.id, { extra: next ? { ...others, [col.id]: next } : others });
+    void updateContent(c.id, { extra: next ? { ...others, [col.id]: next } : others }, true);
   };
   const label = `${col.label} of ${c.title}`;
   // Text typed before the column became a date stays visible, as text, until it's changed to a date.
-  if (type === "date" && (!v || readColumn("date", v) === v)) return <Input {...rest} type="date" aria-label={label} disabled={readOnly} value={v} onChange={(e) => save(e.target.value)} className={cn(className, "font-mono")} />;
+  if (type === "date" && (!v || readColumn("date", v) === v)) return <Input {...rest} type="date" aria-label={label} disabled={readOnly} value={v} onChange={(e) => void save(e.target.value)} className={cn(className, "font-mono")} />;
   return (
     <span className="flex items-center">
       <FullText text={v}>
@@ -57,7 +59,7 @@ function ExtraField({ item: c, col, className, readOnly, ...rest }: { item: Cont
           if (e.target.value.trim() === v) return;
           const next = readColumn(type, e.target.value);
           if (next === undefined) { e.target.value = v; return void toast(COLUMN_HELP[type]); }
-          save(next);
+          void save(next);
         }} />
       </FullText>
       {type === "link" && url.test(v) && <PreviewLink url={v} label={label} />}
@@ -179,7 +181,8 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
     if (e.key !== "Enter" || e.shiftKey) return;
     e.preventDefault();
     (e.target as HTMLElement).blur();
-    const focus = (r: number) => window.setTimeout(() => document.querySelector<HTMLElement>(`[data-cell="${r}:${key}"]`)?.focus(), 30);
+    await confirmClosed(); // leaving the cell may have asked about its change
+    const focus = (r: number) => window.setTimeout(() => document.querySelector<HTMLElement>(`[data-cell="${r}:${key}"]`)?.focus(), 60);
     if (row < items.length - 1) return focus(row + 1);
     if (canEdit && (await onAdd())) focus(row + 1);
   };
@@ -221,10 +224,11 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
   };
 
   /** Drop a dragged row before `target`: the month's rows are renumbered in their new order. */
-  const moveRow = (from: string, target: string) => {
+  const moveRow = async (from: string, target: string) => {
+    if (!(await confirmChange(items.find((c) => c.id === from)?.title ?? "this post", [{ label: "Place in the list" }]))) return;
     const ids = items.map((c) => c.id).filter((id) => id !== from);
     ids.splice(ids.indexOf(target), 0, from);
-    ids.forEach((id, k) => items.find((c) => c.id === id)?.position !== (k + 1) * 10 && updateContent(id, { position: (k + 1) * 10 }));
+    ids.forEach((id, k) => items.find((c) => c.id === id)?.position !== (k + 1) * 10 && void updateContent(id, { position: (k + 1) * 10 }, true));
   };
   const moveCol = (from: string, target: string) => {
     if (!company) return;
@@ -237,7 +241,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
     if (custom.length >= 15) return toast("Up to 15 extra columns");
     const a = await textChoiceDialog({ title: "Add a column", label: "Column name", placeholder: "e.g. Platform, Hook, Music", choice: { label: "Type", value: "text", options: COLUMN_TYPE_LABEL }, hint: "It's added to every month of this client's content.", confirm: "Add column" });
     if (!a?.text) return;
-    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label: a.text, type: a.choice as ColumnType }] });
+    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label: a.text, type: a.choice as ColumnType }] }, true);
   };
   const editColumn = async (col: Col) => {
     if (!company || !col.custom) return;
@@ -249,7 +253,11 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
       const sure = await confirmDialog({ title: `Remove the “${col.label}” column?`, body: "The column comes off every month of this client's content. What was typed in it stays saved, but out of sight.", confirm: "Remove column" });
       if (!sure) return;
     }
-    void saveCompany(company, { contentColumns: label ? custom.map((c) => (c.id === col.key ? { ...c, label, type: a.choice as ColumnType } : c)) : custom.filter((c) => c.id !== col.key) });
+    if (label && !(await confirmChange(`${col.label} column`, [
+      ...changesBetween({ name: col.label }, { name: label }),
+      ...(a.choice === was ? [] : [{ label: "Type", from: COLUMN_TYPE_LABEL[was], to: COLUMN_TYPE_LABEL[a.choice as ColumnType] }]),
+    ], "It changes for every month of this client's content."))) return;
+    void saveCompany(company, { contentColumns: label ? custom.map((c) => (c.id === col.key ? { ...c, label, type: a.choice as ColumnType } : c)) : custom.filter((c) => c.id !== col.key) }, true);
   };
 
   return (
@@ -282,7 +290,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
             <tr
               key={c.id}
               onDragOver={(e) => { if (dragRow) { e.preventDefault(); setOverRow(c.id); } }}
-              onDrop={(e) => { e.preventDefault(); if (dragRow && dragRow !== c.id) moveRow(dragRow, c.id); setDragRow(undefined); setOverRow(undefined); }}
+              onDrop={(e) => { e.preventDefault(); if (dragRow && dragRow !== c.id) void moveRow(dragRow, c.id); setDragRow(undefined); setOverRow(undefined); }}
               className={cn("border-b border-line last:border-0 hover:bg-hover/50", dragRow === c.id && "opacity-40", overRow === c.id && dragRow && dragRow !== c.id && "shadow-[inset_0_2px_0_var(--signal)]")}
             >
               <td className="w-6 px-0.5">
@@ -381,8 +389,7 @@ function ContentKanban({ items, canEdit, onOpen }: { items: ContentItem[]; canEd
               setOver(undefined);
               const id = e.dataTransfer.getData("text/plain");
               if (id && items.find((c) => c.id === id)?.status !== st) {
-                updateContent(id, { status: st });
-                toast(`Moved to ${CONTENT_STATUS_LABEL[st]}`);
+                void updateContent(id, { status: st }).then((ok) => ok && toast(`Moved to ${CONTENT_STATUS_LABEL[st]}`));
               }
             }}
             className={cn("flex min-h-[320px] w-[220px] shrink-0 flex-col gap-2 rounded-[16px] bg-sunken p-2 transition-shadow md:w-auto md:flex-1", over === st && "shadow-[inset_0_0_0_1.5px_var(--signal)]")}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useCanEdit, useCrm } from "../data/store";
 import type { Company } from "../data/types";
 import { api } from "../lib/api";
+import { confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 
 /** A client's name as a page title, with a pencil to rename it (for whoever may change the client). */
@@ -14,12 +15,14 @@ export function ClientName({ c }: { c: Company }) {
     setEditing(false);
     const name = raw.trim();
     if (!name || name === c.name) return;
-    const companies = useCrm.getState().companies;
+    let companies = useCrm.getState().companies;
     if (companies.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === name.toLowerCase())) return toast(`Another client is already called ${name}`);
+    if (!(await confirmChange(c.name, [{ label: "Name", from: c.name, to: name }]))) return;
+    companies = useCrm.getState().companies;
     useCrm.setState({ companies: companies.map((x) => (x.id === c.id ? { ...x, name } : x)) });
     if (IS_DEMO) return toast("Name changed");
     try {
-      await api(`/companies/${c.id}`, { method: "PATCH", body: { name } });
+      await api(`/companies/${c.id}`, { method: "PATCH", body: { name }, confirmed: "asked" });
       toast("Name changed");
     } catch (e) {
       useCrm.setState({ companies });

@@ -279,7 +279,7 @@ function ClientLinks({ company, canEdit }: { company: Company; canEdit: boolean 
   const save = async (next: { label: string; url: string }[], done: string) => {
     setBusy(true);
     try {
-      const saved = await api<Company>(`/companies/${company.id}`, { method: "PATCH", body: { links: next } });
+      const saved = await api<Company>(`/companies/${company.id}`, { method: "PATCH", body: { links: next }, confirmed: next.length > links.length ? "adds" : "asked" });
       useCrm.setState((s) => ({ companies: s.companies.map((x) => (x.id === saved.id ? saved : x)) }));
       toast(done);
       return true;

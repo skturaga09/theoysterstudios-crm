@@ -3,6 +3,7 @@ import { toast } from "@pinnacle/ui";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 
 /** One post on a marketing client's content calendar. The table, calendar and kanban all read this one list. */
@@ -90,15 +91,17 @@ export async function addContent(item: Omit<ContentItem, "id" | "createdAt">) {
   }
 }
 
-/** Changes a post everywhere at once; `undefined` clears a field. */
-export function updateContent(id: string, patch: Partial<Omit<ContentItem, "id" | "companyId" | "createdAt">>) {
+/** Changes a post everywhere at once, after a warning (`asked`: already shown); `undefined` clears a field. False if cancelled. */
+export async function updateContent(id: string, patch: Partial<Omit<ContentItem, "id" | "companyId" | "createdAt">>, asked?: boolean) {
+  const was = useContent.getState().items.find((x) => x.id === id);
+  if (!asked && !(await confirmChange(was?.title ?? "this post", changesBetween(was, patch)))) return false;
   const prev = useContent.getState().items;
   useContent.setState({ items: prev.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
-  if (IS_DEMO || id.startsWith("tmp-")) return;
+  if (IS_DEMO || id.startsWith("tmp-")) return true;
   // Dates and the link clear with null; text fields clear to "".
   const nullable = new Set(["shootDate", "publishDate", "driveUrl", "editorId", "deadline", "rawUrl", "scriptUrl", "referenceUrl", "postNo"]);
   const body = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined || v === "" ? (nullable.has(k) ? null : "") : v]));
-  api<ContentItem>(`/content/${id}`, { method: "PATCH", body }).then(
+  api<ContentItem>(`/content/${id}`, { method: "PATCH", body, confirmed: "asked" }).then(
     // The API gives a video its PP number and the day it was given to an editor.
     ({ postNo, assignedAt }) => "editorId" in patch && useContent.setState((s) => ({ items: s.items.map((x) => (x.id === id ? { ...x, postNo, assignedAt } : x)) })),
     (e: Error) => {
@@ -106,13 +109,14 @@ export function updateContent(id: string, patch: Partial<Omit<ContentItem, "id" 
       toast(`Couldn't save — ${e.message}`);
     },
   );
+  return true;
 }
 
 export function removeContent(id: string) {
   const prev = useContent.getState().items;
   useContent.setState({ items: prev.filter((x) => x.id !== id) });
   if (IS_DEMO) return;
-  api(`/content/${id}`, { method: "DELETE" }).catch((e: Error) => {
+  api(`/content/${id}`, { method: "DELETE", confirmed: "asked" }).catch((e: Error) => {
     useContent.setState({ items: prev });
     toast(`Couldn't delete — ${e.message}`);
   });

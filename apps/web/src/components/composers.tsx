@@ -11,6 +11,7 @@ import type { Company, Contact, Deal, Invoice } from "../data/types";
 import { api, save } from "../lib/api";
 import { useUi } from "../lib/ui-store";
 import { runFor } from "../data/pipeline";
+import { changesBetween, confirmChange } from "../lib/confirm-change";
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
@@ -107,14 +108,14 @@ function NewDealForm({ stage, business: initialBusiness, onDone }: { stage?: str
           const undo = () => {
             const before = useCrm.getState();
             useCrm.setState((x) => ({ deals: x.deals.filter((d) => d.id !== deal.id), companies: x.companies.filter((c) => !created.includes(`/companies/${c.id}`)), contacts: x.contacts.filter((c) => !created.includes(`/contacts/${c.id}`)) }));
-            save(Promise.all([api(`/deals/${deal.id}`, { method: "DELETE" }), ...[...created].reverse().map((p) => api(p, { method: "DELETE" }))]), () =>
+            save(Promise.all([api(`/deals/${deal.id}`, { method: "DELETE", confirmed: "undo" }), ...[...created].reverse().map((p) => api(p, { method: "DELETE", confirmed: "undo" }))]), () =>
               useCrm.setState({ deals: before.deals, companies: before.companies, contacts: before.contacts }),
             );
           };
           toast(`Lead added in ${run.find((x) => x.id === stageId)?.label ?? stageId}${v ? ` · ${formatCompact(deal.valuePaise)}` : ""}`, { action: { label: "Undo", onClick: undo } });
           onDone();
         } catch (err) {
-          await Promise.all([...created].reverse().map((p) => api(p, { method: "DELETE" }).catch(() => {})));
+          await Promise.all([...created].reverse().map((p) => api(p, { method: "DELETE", confirmed: "undo" }).catch(() => {})));
           setError(`Couldn't add the lead — ${(err as Error).message}`);
         } finally {
           setBusy(false);
@@ -409,15 +410,15 @@ function LogCallForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
     <form
       id="composer-form"
       className="flex flex-col gap-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const d = s.deals.find((x) => x.id === deal);
         if (!d) return toast("Pick the client first");
         const what = kind === "call" ? `logged a call · ${mins} min` : kind === "whatsapp" ? "logged a WhatsApp conversation" : "logged an email";
         s.addActivity({ type: kind === "email" ? "email" : "call", dealId: d.id, companyId: d.companyId, text: what, body: notes.trim() || undefined });
         // The next follow-up replaces the one just done; clearing the date means none is planned.
-        s.updateDeal(d.id, { nextFollowUpAt: next ? `${next}T10:00:00+05:30` : null });
-        toast(next ? `Logged · next follow-up ${next.split("-").reverse().slice(0, 2).join("/")}` : "Logged");
+        const moved = await s.updateDeal(d.id, { nextFollowUpAt: next ? `${next}T10:00:00+05:30` : null });
+        toast(moved && next ? `Logged · next follow-up ${next.split("-").reverse().slice(0, 2).join("/")}` : "Logged");
         onDone();
       }}
     >
@@ -499,11 +500,15 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
         if (bad >= 0) return setError(`Line ${bad + 1}: add a description, a 4–8 digit SAC code, a quantity above 0 and a rate in rupees.`);
         if (t.subtotal <= 0) return setError("The invoice total must be more than ₹0.");
         if (due < issued) return setError("The due date can't be before the issue date.");
+        if (editing && !(await confirmChange(editing.number, [
+          ...changesBetween(editing, { dueAt: `${due}T00:00:00+05:30`, lines: parsed }),
+          ...(invoiceTotals(editing).total !== t.total ? [{ label: "Total", from: formatFull(invoiceTotals(editing).total), to: formatFull(t.total) }] : []),
+        ]))) return;
         setBusy(true);
         setError(undefined);
         try {
           if (editing) {
-            const saved = await api<Invoice>(`/invoices/${editing.id}`, { method: "PATCH", body: { dealId: deal || undefined, dueAt: `${due}T00:00:00+05:30`, supply, lines: parsed } });
+            const saved = await api<Invoice>(`/invoices/${editing.id}`, { method: "PATCH", body: { dealId: deal || undefined, dueAt: `${due}T00:00:00+05:30`, supply, lines: parsed }, confirmed: "asked" });
             useCrm.setState((x) => ({ invoices: x.invoices.map((i) => (i.id === saved.id ? saved : i)) }));
             toast(`Saved ${saved.number} · ${formatFull(t.total)}`);
             return onDone();
@@ -708,7 +713,7 @@ function NewContactForm({ onDone }: { onDone: () => void }) {
           toast(`Added ${contact.name}${newCompany ? ` and ${newCompany.name}` : ""}`);
           onDone();
         } catch (err) {
-          if (newCompany) void api(`/companies/${newCompany.id}`, { method: "DELETE" }).catch(() => {});
+          if (newCompany) void api(`/companies/${newCompany.id}`, { method: "DELETE", confirmed: "undo" }).catch(() => {});
           setError(`Couldn't add the contact — ${(err as Error).message}`);
         } finally {
           setBusy(false);

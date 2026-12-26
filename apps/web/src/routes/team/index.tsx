@@ -329,7 +329,7 @@ function AddEmployee({ onDone }: { onDone: () => void }) {
         if (f.salary.trim() && !monthly) return toast("Enter the monthly salary in rupees, for example 25,000");
         setBusy(true);
         const saved = await saveFreelancer({ name: f.name.trim(), skill: f.skill.trim(), phone: f.phone.trim(), employee: true });
-        if (saved && monthly) await setSalary(saved.id, monthly);
+        if (saved && monthly) await setSalary(saved.id, monthly, true);
         setBusy(false);
         if (saved) { toast(`${saved.name} added to the payroll`); onDone(); }
       }}
@@ -355,9 +355,9 @@ function SalaryField({ memberId, paise }: { memberId: string; paise?: number }) 
       placeholder="Monthly"
       value={text}
       onValue={setText}
-      onBlur={() => {
+      onBlur={async () => {
         const next = text.trim() ? parseRupees(text) : 0;
-        if (next !== undefined && next !== (paise ?? 0)) void setSalary(memberId, next);
+        if (next !== undefined && next !== (paise ?? 0) && !(await setSalary(memberId, next))) setText(paise ? String(paise / 100) : "");
       }}
       className="w-[170px]"
     />

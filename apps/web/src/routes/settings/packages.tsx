@@ -6,6 +6,7 @@ import { useAccess, useCrm } from "../../data/store";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { SettingsHeader } from "./layout";
+import { confirmChange } from "../../lib/confirm-change";
 
 const toPaise = (v: string) => parseRupees(v) ?? 0; // exact rupees ("58,950"); "2.5L", "75k" also work
 
@@ -91,9 +92,10 @@ export function PackagesRoute() {
               onClick={async () => {
                 if (BUSINESSES.some((b) => Math.abs(draft.plans[b].reduce((a, x) => a + x.percent, 0) - 100) > 0.01)) return setError("Each payment plan must add up to 100%.");
                 if (draft.packages.some((p) => !p.name.trim())) return setError("Every package needs a name.");
+                if (!(await confirmChange("Packages & terms", (["packages", "plans", "terms"] as const).filter((k) => JSON.stringify(draft[k]) !== JSON.stringify(saved[k])).map((k) => ({ label: { packages: "Packages and prices", plans: "Payment plans", terms: "Terms" }[k] })), "New quotations use it; ones already made stay as they are."))) return;
                 setBusy(true);
                 try {
-                  const next = IS_DEMO ? draft : await api<FinanceSettings>("/finance-settings", { method: "PUT", body: draft });
+                  const next = IS_DEMO ? draft : await api<FinanceSettings>("/finance-settings", { method: "PUT", body: draft, confirmed: "asked" });
                   useCrm.setState({ finance: next });
                   setDraft(next);
                   setError(undefined);

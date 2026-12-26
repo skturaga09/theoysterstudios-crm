@@ -24,7 +24,8 @@ import {
   type ChannelStatus,
 } from "./seed";
 import { toast } from "@pinnacle/ui";
-import { api, save } from "../lib/api";
+import { api, save, type Confirmed } from "../lib/api";
+import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 import { useSession } from "../lib/session";
 import type { Activity, Company, Contact, Conversation, CreditNote, Deal, Expense, Invoice, Lead, Member, Project, Quote, Task } from "./types";
@@ -51,7 +52,7 @@ interface CrmState {
   channels: ChannelStatus[];
   /** Lead routing rules, in priority order. */
   routing: RoutingRule[];
-  setRouting: (rules: RoutingRule[]) => void;
+  setRouting: (rules: RoutingRule[], asked?: boolean) => Promise<boolean>;
   members: Member[];
   companies: Company[];
   contacts: Contact[];
@@ -75,33 +76,35 @@ interface CrmState {
   lastArrival?: { conversationId: string; channel: Lead["channel"]; at: number };
 
   /* deals */
+  /** Doesn't ask: confirm it first (changeStage does). Returns Undo. */
   moveDeal: (id: string, stage: Stage, index?: number) => () => void;
   /** null clears a field (sent as null, so the server removes it). */
-  updateDeal: (id: string, patch: { [K in keyof Deal]?: Deal[K] | null }) => void;
+  updateDeal: (id: string, patch: { [K in keyof Deal]?: Deal[K] | null }, asked?: boolean) => Promise<boolean>;
   /** Deletes a service/lead with its tasks and history; resolves false if the server refuses (e.g. it's invoiced). */
   removeDeal: (id: string) => Promise<boolean>;
   /* inbox */
   markRead: (id: string) => void;
-  assign: (id: string, memberId: string) => void;
+  assign: (id: string, memberId: string) => Promise<boolean>;
   reply: (id: string, body: string) => void;
   convert: (id: string, input: ConvertInput) => Promise<{ deal: Deal; undo: () => void }>;
   receive: (c: Conversation) => void;
   /* tasks */
-  toggleTask: (id: string) => void;
+  /** Changes resolve false if the person cancels the warning. Pass `asked` when it was already shown. */
+  toggleTask: (id: string, asked?: boolean) => Promise<boolean>;
   addTask: (t: Omit<Task, "id" | "done">) => void;
-  updateTask: (id: string, patch: Partial<Task>) => void;
+  updateTask: (id: string, patch: Partial<Task>, asked?: boolean) => Promise<boolean>;
   /** Admins only (the server checks). */
   removeTask: (id: string) => void;
   commentOnTask: (id: string, body: string) => void;
   /* projects */
-  updateProject: (id: string, patch: Partial<Project>) => void;
+  updateProject: (id: string, patch: Partial<Project>, asked?: boolean) => Promise<boolean>;
   /* activity: notes, calls… */
   addNote: (dealId: string, body: string) => void;
   addActivity: (entry: ActivityEntry) => void;
   /* team & access */
   /* bulk */
-  reassignCompanies: (ids: string[], ownerId: string) => void;
-  tagCompanies: (ids: string[], tag: string) => void;
+  reassignCompanies: (ids: string[], ownerId: string) => Promise<boolean>;
+  tagCompanies: (ids: string[], tag: string) => Promise<boolean>;
 }
 
 const log = (a: Omit<Activity, "id" | "at" | "actorId"> & { actorId?: string }): Activity => ({
@@ -130,21 +133,22 @@ const record = (entry: ActivityEntry) => {
       return undefined;
     },
   );
-  const remove = () => void saved.then((a) => a && api(`/activities/${a.id}`, { method: "DELETE" }).catch(() => {}));
+  const remove = () => void saved.then((a) => a && api(`/activities/${a.id}`, { method: "DELETE", confirmed: "undo" }).catch(() => {}));
   return { activity, remove };
 };
 
-const patch = (path: string, body: object) => api(path, { method: "PATCH", body });
-const del = (path: string) => api(path, { method: "DELETE" });
+const patch = (path: string, body: object, confirmed: Confirmed = "asked") => api(path, { method: "PATCH", body, confirmed });
+const del = (path: string, confirmed: Confirmed = "asked") => api(path, { method: "DELETE", confirmed });
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** PATCHes the board fields that differ between two versions of the deal list. */
-const saveDealChanges = (from: Deal[], to: Deal[]) =>
+const saveDealChanges = (from: Deal[], to: Deal[], confirmed?: Confirmed) =>
   Promise.all(
     to.flatMap((d) => {
       const was = from.find((x) => x.id === d.id);
       if (!was) return [];
       const changed = Object.fromEntries((["stage", "position", "health", "wonAt"] as const).filter((k) => d[k] !== was[k] && d[k] !== undefined).map((k) => [k, d[k]]));
-      return Object.keys(changed).length ? [patch(`/deals/${d.id}`, changed)] : [];
+      return Object.keys(changed).length ? [patch(`/deals/${d.id}`, changed, confirmed)] : [];
     }),
   );
 
@@ -169,10 +173,12 @@ const raw = create<CrmState>((set, get) => ({
   pipelines: DEFAULT_PIPELINES,
   channels: CHANNEL_STATUS,
   routing: SAMPLE_ROUTING,
-  setRouting: (rules) => {
+  setRouting: async (rules, asked) => {
+    if (!asked && !(await confirmChange("Lead routing", [{ label: "Order of the rules" }], "New leads go to the first rule that matches."))) return false;
     const prev = get().routing;
     set({ routing: rules });
-    save(api("/routing", { method: "PUT", body: { rules } }), () => set({ routing: prev }));
+    save(api("/routing", { method: "PUT", body: { rules }, confirmed: "asked" }), () => set({ routing: prev }));
+    return true;
   },
   members: MEMBERS,
   companies: COMPANIES,
@@ -242,15 +248,18 @@ const raw = create<CrmState>((set, get) => ({
     }
     return () => {
       rollback();
-      save(saveDealChanges(deals, prev), () => {});
+      save(saveDealChanges(deals, prev, "undo"), () => {});
     };
   },
 
-  updateDeal: (id, changes) => {
+  updateDeal: async (id, changes, asked) => {
+    const was = get().deals.find((d) => d.id === id);
+    if (!asked && !(await confirmChange(was?.title ?? "this lead", changesBetween(was, changes)))) return false;
     const prev = get().deals;
     const local = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v === null && k !== "nextFollowUpAt" && k !== "quoteUrl" ? undefined : v]));
     set({ deals: prev.map((d) => (d.id === id ? { ...d, ...local } : d)) });
     save(patch(`/deals/${id}`, changes), () => set({ deals: prev }));
+    return true;
   },
 
   removeDeal: async (id) => {
@@ -271,12 +280,15 @@ const raw = create<CrmState>((set, get) => ({
     const prev = get().conversations;
     if (!prev.find((c) => c.id === id)?.unread) return;
     set({ conversations: prev.map((c) => (c.id === id ? { ...c, unread: false } : c)) });
-    save(patch(`/conversations/${id}`, { unread: false }), () => set({ conversations: prev }));
+    save(patch(`/conversations/${id}`, { unread: false }, "automatic"), () => set({ conversations: prev }));
   },
-  assign: (id, memberId) => {
+  assign: async (id, memberId) => {
+    const was = get().conversations.find((c) => c.id === id);
+    if (!(await confirmChange(was?.name ?? "this chat", changesBetween(was, { assigneeId: memberId })))) return false;
     const prev = get().conversations;
     set({ conversations: prev.map((c) => (c.id === id ? { ...c, assigneeId: memberId } : c)) });
     save(patch(`/conversations/${id}`, { assigneeId: memberId }), () => set({ conversations: prev }));
+    return true;
   },
   reply: (id, body) =>
     set({
@@ -293,7 +305,7 @@ const raw = create<CrmState>((set, get) => ({
     const snapshot = { companies: s.companies, contacts: s.contacts, deals: s.deals, conversations: s.conversations, activities: s.activities };
     // Records this conversion creates, deleted again on undo or if a later step fails.
     const created: string[] = [];
-    const removeCreated = () => Promise.all(created.reverse().map(del));
+    const removeCreated = () => Promise.all(created.reverse().map((path) => del(path, "undo")));
     try {
       let company = s.companies.find((c) => c.name === conv.company);
       if (!company) {
@@ -358,13 +370,13 @@ const raw = create<CrmState>((set, get) => ({
         activities: [entry.activity, ...latest.activities],
       });
       // Link the conversation to what was created (saved; the sample inbox in the demo just keeps it on screen).
-      save(patch(`/conversations/${id}`, { dealId: deal.id, contactId: ct.id, assigneeId: input.ownerId, unread: false, business: input.business }), () => {});
+      save(patch(`/conversations/${id}`, { dealId: deal.id, contactId: ct.id, assigneeId: input.ownerId, unread: false, business: input.business }, "adds"), () => {});
       return {
         deal,
         undo: () => {
           set(snapshot);
           entry.remove();
-          save(Promise.all([removeCreated(), patch(`/conversations/${id}`, { dealId: null, contactId: null, assigneeId: conv.assigneeId ?? null })]), () => {});
+          save(Promise.all([removeCreated(), patch(`/conversations/${id}`, { dealId: null, contactId: null, assigneeId: conv.assigneeId ?? null }, "undo")]), () => {});
         },
       };
     } catch (e) {
@@ -382,9 +394,9 @@ const raw = create<CrmState>((set, get) => ({
     });
   },
 
-  toggleTask: (id) => {
+  toggleTask: async (id, asked) => {
     const t = get().tasks.find((x) => x.id === id);
-    if (t) get().updateTask(id, { done: !t.done, doneAt: !t.done ? now() : undefined, ...(t.status && { status: t.done ? "todo" : "done" }) });
+    return !!t && get().updateTask(id, { done: !t.done, doneAt: !t.done ? now() : undefined, ...(t.status && { status: t.done ? "todo" : "done" }) }, asked);
   },
   addTask: (t) => {
     const temp: Task = { ...t, id: uid("t"), done: false };
@@ -403,14 +415,19 @@ const raw = create<CrmState>((set, get) => ({
     set({ tasks: prev.map((t) => (t.id === id ? { ...t, comments: [...(t.comments ?? []), comment] } : t)) });
     save(api(`/tasks/${id}/comments`, { method: "POST", body: { body } }), () => set({ tasks: prev }));
   },
-  updateProject: (id, changes) => {
+  updateProject: async (id, changes, asked) => {
+    const was = get().projects.find((p) => p.id === id);
+    if (!asked && !(await confirmChange(was?.name ?? "this project", changesBetween(was, changes)))) return false;
     const prev = get().projects;
     set({ projects: prev.map((p) => (p.id === id ? { ...p, ...changes } : p)) });
     // `undefined` means "clear it", which JSON can only say as null.
     const body = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v ?? null]));
     save(patch(`/projects/${id}`, body), () => set({ projects: prev }));
+    return true;
   },
-  updateTask: (id, changes) => {
+  updateTask: async (id, changes, asked) => {
+    const task = get().tasks.find((t) => t.id === id);
+    if (!asked && !(await confirmChange(task?.title ?? "this task", changesBetween(task && { ...task, priority: task.priority ?? "normal", status: task.status ?? "todo" }, changes)))) return false;
     const prev = get().tasks;
     // Show who finished it straight away; the server records the same (with its own clock).
     const was = prev.find((t) => t.id === id);
@@ -419,6 +436,7 @@ const raw = create<CrmState>((set, get) => ({
     // `doneAt: undefined` means "clear it", which JSON can only say as null.
     const body = "doneAt" in changes ? { ...changes, doneAt: changes.doneAt ?? null } : changes;
     save(patch(`/tasks/${id}`, body), () => set({ tasks: prev }));
+    return true;
   },
   removeTask: (id) => {
     const prev = get().tasks;
@@ -433,16 +451,20 @@ const raw = create<CrmState>((set, get) => ({
   addActivity: (entry) => set({ activities: [record(entry).activity, ...get().activities] }),
 
 
-  reassignCompanies: (ids, ownerId) => {
+  reassignCompanies: async (ids, ownerId) => {
+    if (!(await confirmChange(count(ids.length, "client", "clients"), [{ label: "Owner", to: memberName(ownerId) }]))) return false;
     const prev = get().companies;
     set({ companies: prev.map((c) => (ids.includes(c.id) ? { ...c, ownerId } : c)) });
     save(Promise.all(ids.map((id) => patch(`/companies/${id}`, { ownerId }))), () => set({ companies: prev }));
+    return true;
   },
-  tagCompanies: (ids, tag) => {
+  tagCompanies: async (ids, tag) => {
+    if (!(await confirmChange(count(ids.length, "client", "clients"), [{ label: "Tag added", to: tag }]))) return false;
     const prev = get().companies;
     const next = prev.map((c) => (ids.includes(c.id) && !c.tags.includes(tag) ? { ...c, tags: [...c.tags, tag] } : c));
     set({ companies: next });
     save(Promise.all(next.filter((c, i) => c !== prev[i]).map((c) => patch(`/companies/${c.id}`, { tags: c.tags }))), () => set({ companies: prev }));
+    return true;
   },
 }));
 

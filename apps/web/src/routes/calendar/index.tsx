@@ -13,6 +13,7 @@ import { usePref } from "../../lib/hooks";
 import type { ProjectEvent } from "../../data/types";
 import { useFreelancers } from "../../data/people";
 import { onlyNew, useMyEvents } from "../../data/my-events";
+import { confirmChange } from "../../lib/confirm-change";
 
 type Kind = "event" | "enquiry" | "meeting" | "task" | "followup" | "payment" | "deliverable";
 type Item = { id: string; kind: Kind; day: string; title: string; link: string; time?: string; clash?: boolean; external?: boolean };
@@ -226,6 +227,7 @@ function FeedButton() {
   const [url, setUrl] = useState<string>();
   const load = async (reset = false) => {
     if (IS_DEMO) return void toast("Your calendar address is made when you're signed in");
+    if (reset && !(await confirmChange("My calendar address", [{ label: "Address", to: "A new address" }], "The old address stops working at once, so add the new one to Google Calendar."))) return;
     try {
       setUrl((await api<{ url: string }>("/calendar/feed", { method: "POST", body: { origin: window.location.origin, reset } })).url);
       if (reset) toast("New address made — the old one stops working");

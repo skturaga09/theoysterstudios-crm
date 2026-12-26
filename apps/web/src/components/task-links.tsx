@@ -68,10 +68,11 @@ export function TaskLinks({ t, canEdit, compact }: { t: Task; canEdit: boolean; 
   const [draft, setDraft] = useState({ label: "", url: "" });
   const [view, setView] = useState<{ url: string; label: string }>();
   const links = t.links ?? [];
-  const save = (next: { label: string; url: string }[]) => {
+  const save = async (next: { label: string; url: string }[]) => {
     const handIn = next.length > links.length && !t.done && t.status !== "review";
-    useCrm.getState().updateTask(t.id, { links: next, ...(handIn && { status: "review" as const }) });
-    if (handIn) toast("Link added · sent for review");
+    // Adding a link only asks when it also sends the task for review; removing one has asked already.
+    const ok = await useCrm.getState().updateTask(t.id, { links: next, ...(handIn && { status: "review" as const }) }, !handIn);
+    if (ok && handIn) toast("Link added · sent for review");
   };
   return (
     <div className="flex flex-col gap-1.5">

@@ -14,6 +14,7 @@ import { api, save } from "../../lib/api";
 import { DealStage } from "../../components/deal/deal-stage";
 import { useCreateAction } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
+import { confirmChange } from "../../lib/confirm-change";
 
 type Row = Contact & { company: string; ownerName: string; reach: string; last: number };
 
@@ -102,10 +103,11 @@ export function ContactsRoute() {
                 {leadOwners(s.members).map((m) => (
                   <MenuItem
                     key={m.id}
-                    onSelect={() => {
+                    onSelect={async () => {
+                      if (!(await confirmChange(`${ids.length} ${ids.length === 1 ? "contact" : "contacts"}`, [{ label: "Owner", to: m.name }]))) return;
                       const prev = useCrm.getState().contacts;
                       useCrm.setState({ contacts: prev.map((c) => (ids.includes(c.id) ? { ...c, ownerId: m.id } : c)) });
-                      save(Promise.all(ids.map((id) => api(`/contacts/${id}`, { method: "PATCH", body: { ownerId: m.id } }))), () => useCrm.setState({ contacts: prev }));
+                      save(Promise.all(ids.map((id) => api(`/contacts/${id}`, { method: "PATCH", body: { ownerId: m.id }, confirmed: "asked" }))), () => useCrm.setState({ contacts: prev }));
                       toast(`${ids.length} assigned to ${m.name}`);
                       clear();
                     }}

@@ -1,5 +1,5 @@
 import { parseRupees, BUSINESS_SHORT, fmtDate, formatFull, invoiceTotals, scheduleFrom, type ScheduleItem } from "@pinnacle/shared";
-import { Button, Input, MoneyText, Pill, Segmented, Select, Textarea, toast } from "@pinnacle/ui";
+import { Button, confirmDialog, Input, MoneyText, Pill, Segmented, Select, Textarea, toast } from "@pinnacle/ui";
 import { ArrowLeft, FileSignature, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -12,6 +12,7 @@ import { acceptQuote, sacFor, updateQuote } from "../../data/finance";
 import { useCanEdit, useCrm } from "../../data/store";
 import type { Quote } from "../../data/types";
 import { usePref } from "../../lib/hooks";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const STATUS_LABEL: Record<Quote["status"], string> = { draft: "Draft", sent: "Sent", accepted: "Accepted", declined: "Declined" };
 const STATUS_TONE: Record<Quote["status"], "mute" | "warn" | "ok" | "risk"> = { draft: "mute", sent: "warn", accepted: "ok", declined: "risk" };
@@ -68,6 +69,8 @@ function SignLink({ q, contactPhone }: { q: Quote; contactPhone?: string }) {
   const [url, setUrl] = useState<string>();
   const [busy, setBusy] = useState(false);
   const make = async (reset = false) => {
+    if (reset && !(await confirmChange(`Quotation ${q.number}`, [{ label: "Signing link", to: "A new link" }], "The link you shared stops working at once; send the client the new one."))) return;
+    if (q.status === "draft" && !(await confirmChange(`Quotation ${q.number}`, changesBetween(q, { status: "sent" })))) return;
     setBusy(true);
     try {
       const link = IS_DEMO ? `${window.location.origin}/sign/demo` : (await api<{ url: string }>(`/quotes/${q.id}/sign-link`, { method: "POST", body: { origin: window.location.origin, reset } })).url;
@@ -111,6 +114,8 @@ function SignLink({ q, contactPhone }: { q: Quote; contactPhone?: string }) {
   );
 }
 
+const REPLAN = "The payment plan is worked out again from the new total, replacing any dates or names you changed in it.";
+
 /** One quotation: packages and prices, payment plan, terms; then send, accept or decline. */
 export function QuoteRoute() {
   const { id } = useParams();
@@ -124,8 +129,19 @@ export function QuoteRoute() {
   const deal = s.deals.find((d) => d.id === q.dealId);
   const locked = q.status === "accepted" || !canEdit;
   const t = invoiceTotals({ ...q, payments: [] });
-  const set = (patch: Partial<Quote>) => updateQuote(q.id, patch);
-  const setLines = (lines: Quote["lines"]) => set({ lines, schedule: replan(lines) });
+  const set = (patch: Partial<Quote>, asked?: boolean) => updateQuote(q.id, patch, asked);
+  /** One line's new values, or (with no line) an item added. Either way the payment plan is worked out again. */
+  const setLine = async (i: number, patch: Partial<Quote["lines"][number]>) => {
+    if (await confirmChange(`Quotation ${q.number}`, changesBetween(q.lines[i], patch), REPLAN)) setLines(q.lines.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  };
+  const addLine = async (line: Quote["lines"][number]) => {
+    // The first item replaces nothing.
+    if (!q.schedule.length || await confirmChange(`Quotation ${q.number}`, [{ label: "Item added", to: line.desc }], REPLAN)) setLines([...q.lines, line]);
+  };
+  const setLines = (lines: Quote["lines"]) => void set({ lines, schedule: replan(lines) }, true);
+  const setStage = async (i: number, patch: Partial<ScheduleItem>) => {
+    if (await confirmChange(`Quotation ${q.number}`, changesBetween(q.schedule[i], patch))) void set({ schedule: q.schedule.map((x, k) => (k === i ? { ...x, ...patch } : x)) }, true);
+  };
   // Changing the items recalculates the plan from the business's standard one; dates and names can then be edited.
   const replan = (lines: Quote["lines"]): ScheduleItem[] =>
     scheduleFrom(s.finance.plans[q.business], invoiceTotals({ supply: q.supply, lines, payments: [] }).subtotal, { confirmedAt: deal?.wonAt ?? new Date().toISOString(), eventDate: deal?.eventDate });
@@ -144,13 +160,13 @@ export function QuoteRoute() {
             <Pill tone={STATUS_TONE[q.status]}>{STATUS_LABEL[q.status]}</Pill>
             <Button asChild><Link to={`/quotes/${q.id}/print`}><Printer strokeWidth={1.5} /> Print / PDF</Link></Button>
             {q.status === "accepted" && <Button asChild><Link to={`/quotes/${q.id}/agreement`}><FileSignature strokeWidth={1.5} /> Agreement</Link></Button>}
-            {!locked && q.status === "draft" && <Button onClick={() => { set({ status: "sent" }); toast("Marked as sent"); }} disabled={!q.lines.length}>Mark as sent</Button>}
+            {!locked && q.status === "draft" && <Button onClick={async () => (await set({ status: "sent" })) && toast("Marked as sent")} disabled={!q.lines.length}>Mark as sent</Button>}
             {!locked && q.status !== "declined" && (
-              <Button variant="ink" disabled={!q.lines.length} onClick={() => { void acceptQuote(q); toast(deal ? `Accepted — ${deal.title} is confirmed` : "Accepted"); }}>
+              <Button variant="ink" disabled={!q.lines.length} onClick={async () => (await acceptQuote(q)) && toast(deal ? `Accepted — ${deal.title} is confirmed` : "Accepted")}>
                 Client accepted
               </Button>
             )}
-            {!locked && q.status === "sent" && <Button variant="ghost" onClick={() => set({ status: "declined" })}>Declined</Button>}
+            {!locked && q.status === "sent" && <Button variant="ghost" onClick={() => void set({ status: "declined" })}>Declined</Button>}
           </>
         }
       />
@@ -171,11 +187,11 @@ export function QuoteRoute() {
               <ul className="m-0 list-none border-t border-line p-0">
                 {q.lines.map((l, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-2 border-b border-line py-2">
-                    <Textarea rows={1} aria-label="Description" defaultValue={l.desc} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== l.desc && setLines(q.lines.map((x, k) => (k === i ? { ...x, desc: e.target.value.trim() } : x)))} className="min-h-[34px] min-w-0 flex-1 basis-[260px]" />
-                    <Input aria-label="Quantity" inputMode="decimal" defaultValue={l.qty} onBlur={(e) => { const v = Number(e.target.value) || 1; if (v !== l.qty) setLines(q.lines.map((x, k) => (k === i ? { ...x, qty: v } : x))); }} className="h-8 w-14 text-right font-mono" />
-                    <Input aria-label="Price in rupees" inputMode="decimal" defaultValue={rupees(l.ratePaise)} onBlur={(e) => { const v = toPaise(e.target.value); if (v !== l.ratePaise) setLines(q.lines.map((x, k) => (k === i ? { ...x, ratePaise: v } : x))); }} className="h-8 w-28 text-right font-mono" />
+                    <Textarea rows={1} aria-label="Description" defaultValue={l.desc} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== l.desc && void setLine(i, { desc: e.target.value.trim() })} className="min-h-[34px] min-w-0 flex-1 basis-[260px]" />
+                    <Input aria-label="Quantity" inputMode="decimal" defaultValue={l.qty} onBlur={(e) => { const v = Number(e.target.value) || 1; if (v !== l.qty) void setLine(i, { qty: v }); }} className="h-8 w-14 text-right font-mono" />
+                    <Input aria-label="Price in rupees" inputMode="decimal" defaultValue={rupees(l.ratePaise)} onBlur={(e) => { const v = toPaise(e.target.value); if (v !== l.ratePaise) void setLine(i, { ratePaise: v }); }} className="h-8 w-28 text-right font-mono" />
                     <MoneyText paise={Math.round(l.qty * l.ratePaise)} className="w-24 text-right" />
-                    <Button size="icon-sm" variant="ghost" aria-label="Remove line" onClick={() => setLines(q.lines.filter((_, k) => k !== i))}><Trash2 strokeWidth={1.5} /></Button>
+                    <Button size="icon-sm" variant="ghost" aria-label="Remove line" onClick={async () => { if (await confirmDialog({ title: `Remove “${l.desc}”?`, body: `This item (${formatFull(Math.round(l.qty * l.ratePaise))} before GST) comes off quotation ${q.number}. ${REPLAN}`, confirm: "Remove item" })) setLines(q.lines.filter((_, k) => k !== i)); }}><Trash2 strokeWidth={1.5} /></Button>
                   </li>
                 ))}
               </ul>
@@ -183,12 +199,12 @@ export function QuoteRoute() {
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Select aria-label="Add a package" value="" onChange={(e) => {
                     const p = packages.find((x) => x.id === e.target.value);
-                    if (p) setLines([...q.lines, { desc: `${p.name}${p.description ? ` — ${p.description}` : ""}${p.monthly ? " (per month)" : ""}`, sac: sacFor(q.business), qty: 1, ratePaise: p.pricePaise }]);
+                    if (p) void addLine({ desc: `${p.name}${p.description ? ` — ${p.description}` : ""}${p.monthly ? " (per month)" : ""}`, sac: sacFor(q.business), qty: 1, ratePaise: p.pricePaise });
                   }} className="w-[280px]">
                     <option value="">Add a package or add-on…</option>
                     {packages.map((p) => <option key={p.id} value={p.id}>{p.addOn ? "+ " : ""}{p.name} · {formatFull(p.pricePaise)}{p.monthly ? "/mo" : ""}</option>)}
                   </Select>
-                  <Button size="sm" variant="ghost" onClick={() => setLines([...q.lines, { desc: "Custom item", sac: sacFor(q.business), qty: 1, ratePaise: 0 }])}><Plus strokeWidth={1.5} /> Custom line</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void addLine({ desc: "Custom item", sac: sacFor(q.business), qty: 1, ratePaise: 0 })}><Plus strokeWidth={1.5} /> Custom line</Button>
                 </div>
               )}
               <dl className="m-0 mt-4 ml-auto grid max-w-[320px] grid-cols-[1fr_auto] gap-x-6 gap-y-1 font-mono fs-12.5">
@@ -203,8 +219,8 @@ export function QuoteRoute() {
               <ul className="m-0 list-none border-t border-line p-0">
                 {q.schedule.map((m, i) => (
                   <li key={m.id} className="flex flex-wrap items-center gap-2 border-b border-line py-2">
-                    <Input aria-label="Stage" defaultValue={m.label} onBlur={(e) => e.target.value.trim() && set({ schedule: q.schedule.map((x, k) => (k === i ? { ...x, label: e.target.value.trim() } : x)) })} className="h-8 min-w-0 flex-1 basis-[160px]" />
-                    <Input type="date" aria-label={`${m.label} due`} value={m.dueDate ?? ""} onChange={(e) => set({ schedule: q.schedule.map((x, k) => (k === i ? { ...x, dueDate: e.target.value || undefined } : x)) })} className="h-8 w-[150px]" />
+                    <Input aria-label="Stage" defaultValue={m.label} onBlur={(e) => e.target.value.trim() && void setStage(i, { label: e.target.value.trim() })} className="h-8 min-w-0 flex-1 basis-[160px]" />
+                    <Input type="date" aria-label={`${m.label} due`} value={m.dueDate ?? ""} onChange={(e) => void setStage(i, { dueDate: e.target.value || undefined })} className="h-8 w-[150px]" />
                     <MoneyText paise={m.amountPaise} className="w-28 text-right" />
                     <span className="w-12 text-right font-mono fs-11 text-ink-3">{t.subtotal ? Math.round((m.amountPaise / t.subtotal) * 100) : 0}%</span>
                   </li>

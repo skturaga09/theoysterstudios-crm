@@ -27,14 +27,13 @@ export function DocLink({ deal }: { deal: Deal }) {
           if (e.key === "Escape") setEditing(false);
           if (e.key === "Enter") e.currentTarget.blur();
         }}
-        onBlur={(e) => {
+        onBlur={async (e) => {
           const v = e.target.value.trim();
           setEditing(false);
           if (v === (url ?? "")) return;
-          if (!v) return void (useCrm.getState().updateDeal(deal.id, { quoteUrl: null }), toast("Link removed"));
+          if (!v) return void ((await useCrm.getState().updateDeal(deal.id, { quoteUrl: null })) && toast("Link removed"));
           if (!/^https:\/\/\S+$/.test(v)) return void toast("Paste a full link, starting https://");
-          useCrm.getState().updateDeal(deal.id, { quoteUrl: v });
-          toast(url ? "Link updated" : "Link added");
+          if (await useCrm.getState().updateDeal(deal.id, { quoteUrl: v })) toast(url ? "Link updated" : "Link added");
         }}
       />
     );
@@ -54,7 +53,7 @@ export function DocLink({ deal }: { deal: Deal }) {
       {canEdit && (
         <>
           <button type="button" aria-label="Change the Drive link" title="Change the link" onClick={() => setEditing(true)} className="ml-1 grid size-4 place-items-center rounded-full hover:bg-surface"><Pencil size={10} strokeWidth={2} /></button>
-          <button type="button" aria-label="Remove the Drive link" title="Remove the link" onClick={async () => { if (await confirmDialog({ title: "Remove the Drive link?", body: "The quotation & documents link comes off this deal. The Drive folder itself isn't touched.", confirm: "Remove link" })) { useCrm.getState().updateDeal(deal.id, { quoteUrl: null }); toast("Link removed"); } }} className="grid size-4 place-items-center rounded-full hover:bg-surface"><X size={10} strokeWidth={2} /></button>
+          <button type="button" aria-label="Remove the Drive link" title="Remove the link" onClick={async () => { if (await confirmDialog({ title: "Remove the Drive link?", body: "The quotation & documents link comes off this deal. The Drive folder itself isn't touched.", confirm: "Remove link" })) { void useCrm.getState().updateDeal(deal.id, { quoteUrl: null }, true); toast("Link removed"); } }} className="grid size-4 place-items-center rounded-full hover:bg-surface"><X size={10} strokeWidth={2} /></button>
         </>
       )}
       <LinkViewer url={viewing ? url : undefined} label={`${deal.title} · quotation & documents`} onClose={() => setViewing(false)} />

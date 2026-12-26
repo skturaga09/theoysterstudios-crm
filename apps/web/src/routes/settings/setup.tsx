@@ -7,6 +7,7 @@ import type { InstagramAccountStatus, IntegrationStatus, LeadAdsPageStatus } fro
 import { BusinessIcon } from "../../components/business-icon";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
+import { confirmChange } from "../../lib/confirm-change";
 
 /**
  * Setup panels opened from the Integrations page (admins): Google, Instagram, WhatsApp and Razorpay.
@@ -111,9 +112,10 @@ function KeysForm({ fields, keys, onSaved }: { fields: { key: KeyField; label: s
       onSubmit={async (e) => {
         e.preventDefault();
         if (!Object.values(values).some((v) => v.trim())) return setError("Paste at least one value.");
+        if (!(await confirmChange("Connection keys", fields.filter((f) => values[f.key]?.trim()).map((f) => ({ label: f.label })), "Any key already saved here is replaced."))) return;
         setBusy(true);
         try {
-          const saved = await api<Keys>("/setup/keys", { method: "PUT", body: values });
+          const saved = await api<Keys>("/setup/keys", { method: "PUT", body: values, confirmed: "asked" });
           onSaved(saved);
           setValues({});
           setError(undefined);
@@ -162,12 +164,13 @@ export function useSetupState() {
     api<{ done: string[] }>("/setup/progress").then((p) => setDone(new Set(p.done)), () => {});
     api<Keys>("/setup/keys").then(setKeys, () => {});
   }, []);
-  const toggle = (id: string) => {
+  const toggle = async (id: string) => {
+    if (!(await confirmChange("Setup checklist", [{ label: "This step", from: done.has(id) ? "Done" : "Not done", to: done.has(id) ? "Not done" : "Done" }]))) return;
     const next = new Set(done);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setDone(next);
-    if (!IS_DEMO) api("/setup/progress", { method: "PUT", body: { done: [...next] } }).catch(() => { setDone(done); toast("Couldn't save that tick — try again"); });
+    if (!IS_DEMO) api("/setup/progress", { method: "PUT", body: { done: [...next] }, confirmed: "asked" }).catch(() => { setDone(done); toast("Couldn't save that tick — try again"); });
   };
   return { done, toggle, keys, setKeys };
 }
@@ -300,7 +303,7 @@ export function GoogleAccounts({ status, onChanged }: { status?: IntegrationStat
                   onClick={async () => {
                     if (!(await confirmDialog({ title: `Disconnect ${a.email}?`, body: "New emails and meetings from this account stop coming into the CRM. What's already here stays.", confirm: "Disconnect" }))) return;
                     try {
-                      await api(`/integrations/google/${encodeURIComponent(a.email)}`, { method: "DELETE" });
+                      await api(`/integrations/google/${encodeURIComponent(a.email)}`, { method: "DELETE", confirmed: "asked" });
                       toast(`Disconnected ${a.email}`);
                       onChanged();
                     } catch (e) {
@@ -523,6 +526,7 @@ function LeadAdsPage({ business, page, ready, onChanged }: { business: Business;
       className="flex flex-col gap-3 border-b border-line p-4"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (page && !(await confirmChange(page.pageName, [{ label: "Page connection and token" }], "It replaces the connection that brings in this Page's ad leads."))) return;
         setBusy(true);
         try {
           const r = await api<{ pageName: string }>("/integrations/leadads/connect", { method: "POST", body: { pageId: pageId.trim(), token: token.trim(), business } });

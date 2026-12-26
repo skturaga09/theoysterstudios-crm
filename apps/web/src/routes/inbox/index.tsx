@@ -27,6 +27,7 @@ import { BusinessIcon } from "../../components/business-icon";
 import { api } from "../../lib/api";
 import { useCreateAction, useListNav, usePref } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
+import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const STATUS_TONE = { new: "new", contacted: "mute", followup: "warn", converted: "ok", spam: "risk" } as const;
 const INTENT = { quote: "Quote", meeting: "Meeting", question: "Question", other: "Other" } as const;
@@ -276,11 +277,12 @@ function Thread({ c }: { c: Conversation }) {
             aria-label="Lead status"
             disabled={readOnly}
             value={leadStatusOf(c)}
-            onChange={(e) => {
+            onChange={async (e) => {
               const leadStatus = e.target.value as LeadStatus;
+              if (!(await confirmChange(c.name, changesBetween({ leadStatus: leadStatusOf(c) }, { leadStatus }), leadStatus === "spam" ? "It's hidden from the inbox list." : undefined))) return;
               const prev = useCrm.getState().conversations;
               useCrm.setState({ conversations: prev.map((x) => (x.id === c.id ? { ...x, leadStatus } : x)) });
-              if (!IS_DEMO) api(`/conversations/${c.id}`, { method: "PATCH", body: { leadStatus } }).catch((err: Error) => { useCrm.setState({ conversations: prev }); toast(`Couldn't save — ${err.message}`); });
+              if (!IS_DEMO) api(`/conversations/${c.id}`, { method: "PATCH", body: { leadStatus }, confirmed: "asked" }).catch((err: Error) => { useCrm.setState({ conversations: prev }); toast(`Couldn't save — ${err.message}`); });
               toast(leadStatus === "spam" ? "Marked as spam · hidden from the list" : `Marked ${LEAD_STATUS_LABEL[leadStatus]}`);
             }}
             className="w-[130px]"
@@ -296,7 +298,7 @@ function Thread({ c }: { c: Conversation }) {
             </MenuTrigger>
             <MenuContent align="end">
               {leadOwners(s.members, c.assigneeId).map((m) => (
-                <MenuItem key={m.id} checked={c.assigneeId === m.id} onSelect={() => { s.assign(c.id, m.id); toast(`Assigned to ${m.name}`); }}>
+                <MenuItem key={m.id} checked={c.assigneeId === m.id} onSelect={async () => { if (await s.assign(c.id, m.id)) toast(`Assigned to ${m.name}`); }}>
                   {m.name}
                 </MenuItem>
               ))}

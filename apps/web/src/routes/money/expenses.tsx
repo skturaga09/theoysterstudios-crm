@@ -289,11 +289,9 @@ function ServicePicker({ e }: { e: Expense }) {
       <Select
         aria-label={`Client and service for ${e.description}`}
         value={value}
-        onChange={(ev) => {
+        onChange={async (ev) => {
           const v = ev.target.value;
-          if (v.startsWith("client:")) updateExpense(e.id, { projectId: null, companyId: v.slice(7) });
-          else if (v !== "gone") updateExpense(e.id, { projectId: v });
-          toast("Expense moved");
+          if (await updateExpense(e.id, v.startsWith("client:") ? { projectId: null, companyId: v.slice(7) } : { projectId: v })) toast("Expense moved");
         }}
         className={cn("h-8 min-w-[220px] fs-12", problem && "ring-1 ring-warn")}
       >
