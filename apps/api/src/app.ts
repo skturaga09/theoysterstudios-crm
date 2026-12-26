@@ -153,6 +153,9 @@ export function buildApp({
    * Every route except /healthz needs a Google sign-in (Firebase ID token) whose verified email is on
    * the team list. Checked per request, so removing someone cuts access immediately.
    */
+  /** Everything an editor's login can reach; any other address, today's or a future one, is refused. */
+  const EDITOR_MAY = [/^GET \/(me|workspace|members|companies|content|notifications)$/, /^PATCH \/content\/[\w-]+$/, /^POST \/notifications\/read$/];
+  const isEditor = (req: FastifyRequest) => req.member.role === "editor";
   app.addHook("onRequest", async (req, reply) => {
     if (PUBLIC.has(req.url.split("?")[0]!) || req.url.startsWith("/public/photos/") || req.url.startsWith("/public/calendar/") || req.url.startsWith("/public/portal/") || req.url.startsWith("/public/sign/")) return;
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -170,6 +173,7 @@ export function buildApp({
       await members.updateOne({ _id: member._id }, { $set: { role: member.role } });
     }
     req.member = member;
+    if (member.role === "editor" && !EDITOR_MAY.some((r) => r.test(`${req.method} ${req.url.split("?")[0]}`))) return reply.code(403).send({ error: "Editors work from Post production only" });
     if (req.url === "/me") {
       // First sign-in activates the invite and fills name/photo from Google.
       const $set: Partial<Member> = { status: "active", lastSignInAt: new Date().toISOString() };
@@ -235,7 +239,8 @@ export function buildApp({
     const { _id, ...w } = doc;
     return WorkspaceSchema.parse(w); // fills settings added after the document was saved
   };
-  app.get("/workspace", getWorkspace);
+  // Editors get the studio's name and nothing else (no GSTIN, bank or enquiry addresses).
+  app.get("/workspace", async (req) => (isEditor(req) ? WorkspaceSchema.parse({ studioName: (await getWorkspace()).studioName }) : getWorkspace()));
   app.put("/workspace", { preHandler: adminOnly }, async (req) => {
     const w = WorkspaceSchema.parse(req.body);
     await workspaceCol.replaceOne({ _id: "studio" }, w, { upsert: true });
@@ -659,7 +664,7 @@ export function buildApp({
 
   /* ---------- Team & access ---------- */
   app.get("/me", async (req) => out(req.member));
-  app.get("/members", async () => (await members.find({ status: { $ne: "removed" } }).sort({ name: 1 }).toArray()).map(out));
+  app.get("/members", async (req) => (await members.find({ status: { $ne: "removed" }, ...(isEditor(req) && { _id: req.member._id }) }).sort({ name: 1 }).toArray()).map(out));
   app.post("/members", { preHandler: adminOnly }, async (req, reply) => {
     const { email, name, role } = AddMemberSchema.parse(req.body);
     const existing = await members.findOne({ email });
@@ -815,30 +820,56 @@ export function buildApp({
     },
     afterDelete: async (c) => deletePhoto(db, c.photo),
     // Roles without sales access see only the clients they work on (sales "view", e.g. performance marketers, see all).
+    // Editors see the clients of their videos, by name only.
     scope: async (req) => {
+      if (isEditor(req)) return { _id: { $in: (await db.collection<Doc>("content").distinct("companyId", { editorId: req.member._id })).map(String) } };
       if (access(req, "sales") !== "none") return undefined;
       const mine = await crewCompanies(req);
       return mine && { _id: { $in: mine } };
     },
+    view: (c, req) => (isEditor(req) ? { _id: c._id, name: c.name, business: c.business, domain: "", industry: "", city: "", tags: [], ownerId: "", lastActivityAt: "" } : c),
   });
   /* ---------- Content calendar (marketing clients): one record per post, shared by the table, calendar and kanban ---------- */
   records("content", CreateContentSchema, UpdateContentSchema, () => ({ createdAt: now() }), {
     area: "projects",
     check: async (next, existing, req) => {
+      if (next.editorId && next.editorId !== existing?.editorId) {
+        if (!(await members.findOne({ _id: next.editorId as string, role: "editor", status: { $ne: "removed" } }))) return "Choose someone with the Editor role";
+        Object.assign(next, { assignedAt: istDay(now()), assignedBy: req.member._id });
+        // Given to an editor for the first time: it joins Post production under the next PP number.
+        if (!existing?.postNo) {
+          const c = await db.collection<{ _id: string; seq: number }>("counters").findOneAndUpdate({ _id: "postproduction" }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after" });
+          next.postNo = `PP-${String(c!.seq).padStart(4, "0")}`;
+        }
+      } else if (next.editorId === null) Object.assign(next, { assignedAt: null, assignedBy: null });
+      if (isEditor(req)) return undefined; // `write` already kept it to their own videos
       if (!existing && !(await db.collection<Doc>("companies").countDocuments({ _id: next.companyId as string }, { limit: 1 }))) return "That client doesn't exist";
       const mine = await crewCompanies(req);
       if (mine && !mine.includes(String(existing?.companyId ?? next.companyId))) return "That's a client you don't work on";
       return undefined;
     },
-    // Editors, marketers and crew see and update the content of the clients they work on; they can't delete it.
+    after: async (c, req, existing) => {
+      const say = (to: unknown[], kind: "task" | "approval", text: string) => notify(db, to as (string | undefined)[], { kind, text: `${req.member.name} ${text}: ${c.title}`, link: "/post" }, req.member._id);
+      if (c.editorId && c.editorId !== existing?.editorId) await say([c.editorId], "task", "gave you a video to edit");
+      if (!existing || !c.postNo || c.status === existing.status) return;
+      if (c.status === "approval") await say([c.assignedBy, (await db.collection<Doc>("companies").findOne({ _id: String(c.companyId) }))?.ownerId], "approval", "sent a video for approval");
+      if (c.status === "correction") await say([c.editorId], "approval", "asked for a correction");
+      if (c.status === "ready") await say([c.editorId], "approval", "approved your video");
+    },
+    // Marketers and crew see and update the content of the clients they work on; they can't delete it.
+    // Editors see only the videos given to them, and change only where each one stands and its output link.
     scope: async (req) => {
+      if (isEditor(req)) return { editorId: req.member._id };
       const mine = await crewCompanies(req);
       return mine && { companyId: { $in: mine } };
     },
     write: (req, next, existing) => {
       const a = access(req, "projects");
       if (a === "edit") return undefined;
+      const keys = Object.keys(next);
+      if (isEditor(req)) return existing?.editorId === req.member._id && keys.length && keys.every((k) => k === "status" || k === "driveUrl") ? undefined : "Editors change only the status and output of their own videos";
       if (a !== "own") return denied(req, "projects");
+      if (keys.includes("editorId") || keys.includes("postNo")) return "Only admins and project managers choose the editor";
       return existing && !Object.keys(next).length ? "Only project managers and owners can delete content" : undefined;
     },
   });
@@ -1133,6 +1164,8 @@ export function buildApp({
           (next.dealId && next.dealId !== existing?.dealId && access(req, "sales") === "none" && !mine.some((p) => p.dealId === next.dealId));
         if (foreign) return "You can only add tasks for the projects and clients you work on";
       }
+      if (next.assigneeId && next.assigneeId !== existing?.assigneeId && (await members.countDocuments({ _id: String(next.assigneeId), role: "editor" }, { limit: 1 })))
+        return "Editors don't see tasks. Give them the video on Post production instead";
       // Adding a link to work in progress hands it in for review (unless the change says otherwise).
       const added = Array.isArray(next.links) && next.links.length > ((existing?.links as unknown[] | undefined)?.length ?? 0);
       if (added && existing && !existing.done && next.status === undefined && next.done === undefined && existing.status !== "review") next.status = "review";
@@ -1236,7 +1269,7 @@ export function buildApp({
   /* ---------- Notifications (mine) ---------- */
   const notifications = db.collection<Notification>("notifications");
   const notificationPreferences = db.collection<NotificationPreferencesDoc>("notificationPreferences");
-  app.get("/notifications", async (req) => (await notifications.find({ memberId: req.member._id }).sort({ at: -1 }).limit(50).toArray()).map(out));
+  app.get("/notifications", async (req) => (await notifications.find({ memberId: req.member._id, ...(isEditor(req) && { link: "/post" }) }).sort({ at: -1 }).limit(50).toArray()).map(out));
   app.post("/notifications/read", async (req) => {
     const { ids } = z.object({ ids: z.array(z.string()).max(200).optional() }).parse(req.body ?? {});
     await notifications.updateMany({ memberId: req.member._id, read: false, ...(ids && { _id: { $in: ids } }) }, { $set: { read: true } });

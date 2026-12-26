@@ -58,9 +58,9 @@ export function TemplatesRoute() {
             <Select aria-label="Priority" value={x.priority} disabled={!canEdit} onChange={(e) => setTask(i, { priority: e.target.value as Priority })} className="w-[100px]">
               {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
             </Select>
-            <Select aria-label="Who does it" title="Who gets this task on a new project" value={x.role ?? ""} disabled={!canEdit} onChange={(e) => setTask(i, { role: (e.target.value || undefined) as Role | undefined })} className="w-[170px]">
+            <Select aria-label="Who does it" title="Who gets this task on a new project" value={x.role === "editor" ? "" : (x.role ?? "")} disabled={!canEdit} onChange={(e) => setTask(i, { role: (e.target.value || undefined) as Role | undefined })} className="w-[170px]">
               <option value="">Project manager</option>
-              {(["editor", "marketer", "pm", "sales", "finance", "crew"] as Role[]).map((r) => <option key={r} value={r}>{r === "pm" ? "A project manager" : `${/^[aeiou]/i.test(ROLE_LABEL[r]) ? "An" : "A"} ${ROLE_LABEL[r].toLowerCase()}`}</option>)}
+              {(["marketer", "pm", "sales", "finance", "crew"] as Role[]).map((r) => <option key={r} value={r}>{r === "pm" ? "A project manager" : `${/^[aeiou]/i.test(ROLE_LABEL[r]) ? "An" : "A"} ${ROLE_LABEL[r].toLowerCase()}`}</option>)}
             </Select>
             <label className="flex items-center gap-1.5 fs-12 text-ink-2">
               <input type="checkbox" checked={!!x.approval} disabled={!canEdit} onChange={(e) => setTask(i, { approval: e.target.checked })} />

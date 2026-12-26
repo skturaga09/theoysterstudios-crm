@@ -71,7 +71,7 @@ export const ROLE_HELP: Record<Role, string> = {
   sales: "Leads, Inbox, follow-ups and clients they own; sees projects and invoices.",
   pm: "Runs projects, crews and checklists; sees leads and clients.",
   finance: "Invoices, payments and credit notes; sees leads, clients and projects.",
-  editor: "Their edits: the projects and clients they work on, their tasks and the clients' content calendars.",
+  editor: "Post production only: the videos given to them. No leads, clients, projects or money.",
   marketer: "Ads and campaigns: their tasks, the clients they work on and their content; sees leads, Inbox and reports.",
   crew: "Only the projects they're on and their own tasks.",
 };
@@ -98,7 +98,7 @@ export const ACCESS: Record<Role, Record<Area, Access>> = {
   sales: { sales: "own", projects: "view", finance: "view" },
   pm: { sales: "view", projects: "edit", finance: "none" },
   finance: { sales: "view", projects: "view", finance: "edit" },
-  editor: { sales: "none", projects: "own", finance: "none" },
+  editor: { sales: "none", projects: "none", finance: "none" }, // Post production only (the API lets them reach nothing else)
   marketer: { sales: "view", projects: "own", finance: "none" },
   crew: { sales: "none", projects: "own", finance: "none" },
 };
@@ -154,9 +154,12 @@ export const PAYMENT_STATUSES = ["paid", "pending", "overdue"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = { paid: "Paid", pending: "Pending", overdue: "Overdue" };
 export const CONTENT_TYPES = ["Reel", "Carousel", "Static post", "Story", "Video", "Other"] as const;
-export const CONTENT_STATUSES = ["planning", "shooting", "editing", "approval", "ready", "published"] as const;
+export const CONTENT_STATUSES = ["planning", "shooting", "editing", "approval", "correction", "ready", "published"] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
-export const CONTENT_STATUS_LABEL: Record<ContentStatus, string> = { planning: "Planning", shooting: "Shooting", editing: "Editing", approval: "Client approval", ready: "Ready to publish", published: "Published" };
+export const CONTENT_STATUS_LABEL: Record<ContentStatus, string> = { planning: "Planning", shooting: "Shooting", editing: "Editing", approval: "Client approval", correction: "For correction", ready: "Ready to publish", published: "Published" };
+/** The same statuses in the editing team's words, on Post production ("shooting" isn't theirs, so it shows as Assigned). */
+export const POST_STATUSES = ["planning", "editing", "approval", "correction", "ready", "published"] as const satisfies readonly ContentStatus[];
+export const POST_STATUS_LABEL: Record<ContentStatus, string> = { planning: "Assigned", shooting: "Assigned", editing: "Editing", approval: "Sent for approval", correction: "For correction", ready: "Approved", published: "Uploaded" };
 export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 export const PRIORITY_LABEL: Record<Priority, string> = { low: "Low", normal: "Normal", high: "High", urgent: "Urgent" };

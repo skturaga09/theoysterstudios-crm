@@ -42,7 +42,7 @@ import { Timeline } from "../../components/deal/timeline";
 import { ME_ID } from "../../data/seed";
 import { DealPayments } from "../../components/deal/deal-money";
 import { stageState } from "../../data/finance";
-import { useAccess, useCrm } from "../../data/store";
+import { assignable, useAccess, useCrm } from "../../data/store";
 import type { Project, ProjectEvent, Task } from "../../data/types";
 import { usePref } from "../../lib/hooks";
 import { api } from "../../lib/api";
@@ -317,7 +317,7 @@ export function ProjectRoute() {
               <span className="t-meta text-ink-3">Manager</span>
               <Select aria-label="Manager" value={p.managerId ?? ""} onChange={(e) => set({ managerId: e.target.value || undefined })}>
                 <option value="">Nobody yet</option>
-                {s.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                {assignable(s.members, p.managerId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </Select>
               <span className="t-meta text-ink-3">Started</span>
               <Input type="date" aria-label="Start date" value={p.startDate ?? ""} onChange={(e) => set({ startDate: e.target.value || undefined })} />
@@ -641,7 +641,7 @@ function Checklist({ p, tasks, canEdit }: { p: Project; tasks: Task[]; canEdit: 
   const [title, setTitle] = useState("");
   const [due, setDue] = useState(() => p.dueDate ?? istDay(new Date()));
   const crewIds = new Set([p.managerId, ...p.crew.map((c) => c.memberId)]);
-  const people = [...s.members].sort((a, b) => Number(crewIds.has(b.id)) - Number(crewIds.has(a.id)));
+  const people = assignable(s.members).sort((a, b) => Number(crewIds.has(b.id)) - Number(crewIds.has(a.id)));
   return (
     <section>
       <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Checklist · {tasks.length}</h2>
@@ -667,7 +667,7 @@ function Checklist({ p, tasks, canEdit }: { p: Project; tasks: Task[]; canEdit: 
                   <Input type="date" aria-label={`${t.title} due`} disabled={!mine} value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: dueOn(e.target.value) })} className={cn("h-8 w-[140px] font-mono fs-11.5", overdue(t) ? "text-risk" : "text-ink-2")} />
                 )}
                 <Select aria-label={`Who does ${t.title}`} disabled={!canEdit} value={t.assigneeId} onChange={(e) => upd({ assigneeId: e.target.value })} className="w-[130px]">
-                  {people.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  {[...people, ...s.members.filter((m) => m.id === t.assigneeId && !people.includes(m))].map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </Select>
               </div>
               {expanded && (
@@ -837,7 +837,7 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
       >
         <Select aria-label="Person" value={who} onChange={(e) => setWho(e.target.value)}>
           <option value="">Add someone…</option>
-          <optgroup label="Team">{members.map((m) => <option key={m.id} value={`m:${m.id}`}>{m.name}</option>)}</optgroup>
+          <optgroup label="Team">{assignable(members).map((m) => <option key={m.id} value={`m:${m.id}`}>{m.name}</option>)}</optgroup>
           {freelancers.some((f) => f.employee) && <optgroup label="Salaried staff">{freelancers.filter((f) => f.employee).map((f) => <option key={f.id} value={`f:${f.id}`}>{f.name}{f.skill ? ` · ${f.skill}` : ""}</option>)}</optgroup>}
           {freelancers.some((f) => !f.employee) && <optgroup label="Freelancers">{freelancers.filter((f) => !f.employee).map((f) => <option key={f.id} value={`f:${f.id}`}>{f.name}{f.skill ? ` · ${f.skill}` : ""}</option>)}</optgroup>}
         </Select>

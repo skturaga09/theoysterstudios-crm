@@ -9,7 +9,7 @@ import { DoneBy } from "../../components/done-by";
 import { TaskLinks } from "../../components/task-links";
 import { taskGroup, type TaskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { useCanAssign, useCrm, useMe } from "../../data/store";
+import { assignable, useCanAssign, useCrm, useMe } from "../../data/store";
 import type { Task } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 import { useCreateAction, usePref } from "../../lib/hooks";
@@ -318,7 +318,7 @@ function TaskRow({ t }: { t: Task }) {
         <Input type="date" aria-label={`${t.title} due`} value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: `${e.target.value}T18:00:00+05:30` })} className={cn("w-[10.5em] font-mono", small, g === "overdue" ? "text-risk" : g === "today" ? "text-warn" : "text-ink-2")} />
       )}
       <Select aria-label={`Who does ${t.title}`} disabled={!canAssign && t.assigneeId !== ME_ID} value={t.assigneeId} onChange={(e) => upd({ assigneeId: e.target.value })} className={cn("w-[10.5em]", small)}>
-        {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        {assignable(members, t.assigneeId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </Select>
       <button
         type="button"
@@ -380,7 +380,7 @@ function TaskCard({ t }: { t: Task }) {
         {t.done ? <DoneBy t={t} short /> : <Pill tone={g === "overdue" ? "risk" : g === "today" ? "warn" : "mute"}>{dueLabel(t)}</Pill>}
         {canAssign && !t.done ? (
           <Select aria-label={`Who does ${t.title}`} value={t.assigneeId} onChange={(e) => useCrm.getState().updateTask(t.id, { assigneeId: e.target.value })} className="ml-auto h-7 w-auto min-w-[9em] max-w-full fs-12">
-            {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {assignable(members, t.assigneeId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </Select>
         ) : (
           assignee && <Avatar name={assignee.name} me={assignee.id === ME_ID} size="sm" className="ml-auto" />

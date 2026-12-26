@@ -16,6 +16,14 @@ export type ContentItem = {
   publishDate?: string;
   status: ContentStatus;
   driveUrl?: string;
+  /** Post production: on that list once it has a PP number (given by the API with its first editor). */
+  postNo?: string;
+  editorId?: string;
+  assignedAt?: string;
+  deadline?: string;
+  rawUrl?: string;
+  scriptUrl?: string;
+  referenceUrl?: string;
   caption?: string;
   position?: number;
   month?: string;
@@ -27,6 +35,7 @@ export type ContentItem = {
 export const monthOf = (c: ContentItem) => c.month ?? (c.publishDate ?? c.createdAt).slice(0, 7);
 
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
+const DEMO_EDITOR = "nd";
 const DEMO: ContentItem[] = [
   ["Heart health tips", "Dr. Meera", "Reel", -4, -2, "published"],
   ["New facility tour", "Dr. Rajesh", "Video", 1, 3, "approval"],
@@ -44,9 +53,15 @@ const DEMO: ContentItem[] = [
   publishDate: day(publish as number),
   status: status as ContentStatus,
   createdAt: new Date().toISOString(),
+  // The demo's Post production list: one late, one due today, one waiting for approval, one done.
+  ...([0, 1, 2, 5].includes(i) && { postNo: `PP-000${[0, 1, 2, 5].indexOf(i) + 1}`, editorId: DEMO_EDITOR, assignedAt: day(-6), deadline: day([-3, 0, -1, 0, 0, 4][i]!), rawUrl: "https://drive.google.com/drive/folders/1demoRawFootage" }),
 }));
 
 export const useContent = create<{ items: ContentItem[]; loaded: boolean }>(() => ({ items: [], loaded: false }));
+
+const fetchContent = () => api<ContentItem[]>("/content?limit=2000").then((items) => useContent.setState({ items, loaded: true }));
+/** Reads the list again, so a screen left open shows what the rest of the team changed. */
+export const refreshContent = () => (IS_DEMO ? undefined : void fetchContent().catch(() => {}));
 
 /** All content, loaded the first time a screen asks for it. */
 export function useContentItems() {
@@ -55,10 +70,7 @@ export function useContentItems() {
   useEffect(() => {
     if (loaded) return;
     if (IS_DEMO) return void useContent.setState({ items: DEMO, loaded: true });
-    api<ContentItem[]>("/content?limit=2000").then(
-      (items) => useContent.setState({ items, loaded: true }),
-      () => useContent.setState({ loaded: true }),
-    );
+    fetchContent().catch(() => useContent.setState({ loaded: true }));
   }, [loaded]);
   return items;
 }
@@ -84,12 +96,16 @@ export function updateContent(id: string, patch: Partial<Omit<ContentItem, "id" 
   useContent.setState({ items: prev.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
   if (IS_DEMO || id.startsWith("tmp-")) return;
   // Dates and the link clear with null; text fields clear to "".
-  const nullable = new Set(["shootDate", "publishDate", "driveUrl"]);
+  const nullable = new Set(["shootDate", "publishDate", "driveUrl", "editorId", "deadline", "rawUrl", "scriptUrl", "referenceUrl", "postNo"]);
   const body = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined || v === "" ? (nullable.has(k) ? null : "") : v]));
-  api(`/content/${id}`, { method: "PATCH", body }).catch((e: Error) => {
-    useContent.setState({ items: prev });
-    toast(`Couldn't save — ${e.message}`);
-  });
+  api<ContentItem>(`/content/${id}`, { method: "PATCH", body }).then(
+    // The API gives a video its PP number and the day it was given to an editor.
+    ({ postNo, assignedAt }) => "editorId" in patch && useContent.setState((s) => ({ items: s.items.map((x) => (x.id === id ? { ...x, postNo, assignedAt } : x)) })),
+    (e: Error) => {
+      useContent.setState({ items: prev });
+      toast(`Couldn't save — ${e.message}`);
+    },
+  );
 }
 
 export function removeContent(id: string) {

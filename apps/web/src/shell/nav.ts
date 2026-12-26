@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarDays,
   CheckSquare,
+  Clapperboard,
   FileSignature,
   FileText,
   Receipt,
@@ -35,6 +36,7 @@ export const NAV: NavSection[] = [
       { to: "/calendar", label: "Calendar", icon: CalendarDays },
       { to: "/projects", label: "Projects", icon: FolderKanban },
       { to: "/tasks", label: "Tasks", icon: CheckSquare, count: "tasks" },
+      { to: "/post", label: "Post production", icon: Clapperboard, roles: ["admin", "pm", "editor"] },
     ],
   },
   {
@@ -67,5 +69,7 @@ export const SIGNAL_COUNT = new Set(["/inbox"]);
 /** The menu for my role: sections without anything I can open are left out. */
 export function useNav(): NavSection[] {
   const role = useMe().role;
+  // Editors have one screen; anything not marked for them stays out of their menu, whatever is added later.
+  if (roleOf(role) === "editor") return [{ items: NAV.flatMap((s) => s.items).filter((i) => i.roles?.includes("editor")) }];
   return NAV.map((s) => ({ ...s, items: s.items.filter((i) => (!i.area || accessOf(role, i.area) !== "none") && (!i.edit || !i.area || accessOf(role, i.area) === "edit") && (!i.admin || roleOf(role) === "admin") && (!i.roles || i.roles.includes(roleOf(role)))) })).filter((s) => s.items.length);
 }

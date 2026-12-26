@@ -80,6 +80,7 @@ export function deliveryWindow(selectionDate?: string): { from: string; to: stri
 
 /** The least busy active member with a role, for work the checklist gives to a role. */
 export function leastBusy(members: { id: string; role: string; status?: string }[], openTasks: { assigneeId: string }[], role: Role) {
+  if (role === "editor") return undefined; // editors work from Post production and never see tasks: the manager gets it
   return members
     .filter((m) => m.role === role && m.status !== "removed")
     .map((m) => ({ id: m.id, n: openTasks.filter((t) => t.assigneeId === m.id).length }))

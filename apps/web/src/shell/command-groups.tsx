@@ -2,7 +2,7 @@ import { CHANNEL_MONOGRAM, stageIn } from "@pinnacle/shared";
 import { useTheme, type CommandGroup } from "@pinnacle/ui";
 import { BookOpen, Building2, CheckSquare, Contrast, FileText, KanbanSquare, MessageSquare, Palette, Phone, Plus, User } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useCrm } from "../data/store";
+import { useCrm, useIsEditor } from "../data/store";
 import { useUi } from "../lib/ui-store";
 import { useNav } from "./nav";
 
@@ -11,8 +11,11 @@ export function useCommandGroups(): CommandGroup[] {
   const navigate = useNavigate();
   const s = useCrm();
   const nav = useNav();
+  const editor = useIsEditor();
   const go = (to: string) => navigate(to);
   const coName = (id?: string) => s.companies.find((c) => c.id === id)?.name ?? "";
+  const theme = { id: "a-theme", label: "Toggle theme", icon: <Contrast strokeWidth={1.5} />, onSelect: () => useTheme.getState().toggle() };
+  if (editor) return [{ heading: "Jump to", items: [...nav.flatMap((x) => x.items).map((n) => ({ id: `nav-${n.to}`, label: n.label, icon: <n.icon strokeWidth={1.5} />, onSelect: () => go(n.to) })), theme] }];
   return [
     {
       heading: "Jump to",
@@ -38,7 +41,7 @@ export function useCommandGroups(): CommandGroup[] {
         { id: "a-contact", label: "New contact", icon: <User strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("contact") },
         { id: "a-invoice", label: "New invoice", icon: <FileText strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("invoice") },
         { id: "a-task", label: "Add task", icon: <CheckSquare strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("task") },
-        { id: "a-theme", label: "Toggle theme", icon: <Contrast strokeWidth={1.5} />, onSelect: () => useTheme.getState().toggle() },
+        theme,
       ],
     },
     {

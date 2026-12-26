@@ -98,6 +98,7 @@ export const WORKSPACE_FIELDS = ["category", "accountStatus", "brandAssetsUrl", 
 
 /** One piece of content on a marketing client's calendar. Table, calendar and kanban all read these. */
 const optionalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date").nullable().optional();
+const optionalUrl = z.string().trim().url("Enter a full web address, starting https://").max(2000).nullable().optional();
 export const CreateContentSchema = z.object({
   companyId: id,
   title: z.string().trim().min(1, "Give it a title").max(200),
@@ -106,7 +107,16 @@ export const CreateContentSchema = z.object({
   shootDate: optionalDay,
   publishDate: optionalDay,
   status: z.enum(CONTENT_STATUSES).default("planning"),
-  driveUrl: z.string().trim().url("Enter a full web address, starting https://").max(2000).nullable().optional(),
+  /** The finished video ("Output" on Post production). */
+  driveUrl: optionalUrl,
+  /** Post production: who edits it, by when, and what they work from. The API adds the PP number and the day it was given. */
+  editorId: id.nullable().optional(),
+  deadline: optionalDay,
+  rawUrl: optionalUrl,
+  scriptUrl: optionalUrl,
+  referenceUrl: optionalUrl,
+  /** Only ever cleared from here: takes the video off Post production. */
+  postNo: z.null().optional(),
   caption: z.string().trim().max(4000).optional(),
   position: z.number().optional(),
   /** The month whose plan it belongs to ("2026-11"); follows the publish date when there is one. */

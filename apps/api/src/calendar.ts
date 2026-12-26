@@ -39,6 +39,7 @@ export async function feedFor(db: Db, member: Doc, site: string): Promise<Item[]
   const items: Item[] = [];
   const since = addDays(new Date().toISOString().slice(0, 10), -60); // keep the feed small: the last two months onwards
 
+  if (role === "editor") return items; // editors see Post production only
   const projectFilter = accessOf(role, "projects") === "own" ? { $or: [{ managerId: me }, { "crew.memberId": me }] } : {};
   for (const p of await db.collection<Doc>("projects").find({ ...projectFilter, status: { $in: ["planning", "active"] } }).toArray()) {
     for (const e of (p.events as { id: string; name: string; date?: string; venue?: string }[]) ?? [])

@@ -96,13 +96,13 @@ const DAYS: Record<Role, { label: string; day: Day }> = {
   editor: {
     label: "Editor",
     day: {
-      morning: [<>Open <L to="/tasks">Tasks</L>, My work: your edits by due date, overdue first.</>],
+      morning: [<>Open <L to="/post">Post production</L>: your videos by deadline, late ones first.</>],
       during: [
-        "Set the edit you're working on to In progress, so the team sees what you're cutting.",
-        "Paste the Drive link of each draft on the task, then set it to Under review.",
-        <>For marketing clients, update the post in the client's <L to="/marketing">content calendar</L>: link, caption and status (Editing → Client approval).</>,
+        "Set the video you're cutting to Editing. Its raw files, script and reference open from the same row.",
+        "Paste the finished file's link under Output, then set it to Sent for approval.",
+        "For correction means changes were asked for: fix it, then send it for approval again.",
       ],
-      weekly: ["Mark finished edits Completed, and check next week's deadlines."],
+      weekly: ["Set a video to Uploaded once it's posted, and check next week's deadlines."],
     },
   },
   marketer: {

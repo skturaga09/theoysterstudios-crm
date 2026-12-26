@@ -9,7 +9,7 @@ import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { isMarketingClient, isOpen } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { useCanEdit, useCrm, useCanAssign } from "../../data/store";
+import { assignable, useCanEdit, useCrm, useCanAssign } from "../../data/store";
 import type { Company, Deal } from "../../data/types";
 import { DealStage } from "../../components/deal/deal-stage";
 import { runFor, stageRank } from "../../data/pipeline";
@@ -153,7 +153,7 @@ export function CompaniesRoute() {
             <Menu>
               <MenuTrigger asChild><BulkButton>Assign <ChevronDown size={13} strokeWidth={1.5} /></BulkButton></MenuTrigger>
               <MenuContent>
-                {s.members.map((m) => (
+                {assignable(s.members).map((m) => (
                   <MenuItem key={m.id} onSelect={() => { s.reassignCompanies(ids, m.id); toast(`${ids.length} assigned to ${m.name}`); clear(); }}>{m.name}</MenuItem>
                 ))}
               </MenuContent>

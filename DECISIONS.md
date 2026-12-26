@@ -574,3 +574,11 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
 - **Client name** can be changed from the pencil beside it on the client page and the marketing workspace.
 - **Tasks of lost enquiries and closed projects** leave every list, the morning summary and calendar feeds (done
   ones stay as history).
+
+## Post production and the Editor view, 26 Dec 2026
+- **Post production (/post)** replaces the client's Excel sheet. A video is the same record as the post on the client's
+  content calendar; it joins the list, with the next PP number, when it is first given to an editor. Nothing was
+  imported from the sheet (it was a sample). New status "For correction", also on the content calendar.
+- **Editors see only this screen**, and only their own videos; they change status and output. The API refuses every
+  other address (`EDITOR_MAY` in app.ts), so a new endpoint is closed to them until it is added there.
+- **Editors can't be given tasks** (they'd never see them); checklist tasks meant for an editor go to the project manager.

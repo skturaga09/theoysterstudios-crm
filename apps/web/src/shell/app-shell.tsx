@@ -1,10 +1,11 @@
 import { CommandMenu, dur, ease } from "@pinnacle/ui";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { Outlet, useLocation } from "react-router";
+import { Navigate, Outlet, useLocation } from "react-router";
 import { Composers } from "../components/composers";
 import { DealSheet } from "../components/deal/deal-sheet";
 import { useLiveArrivals } from "../data/live";
+import { useIsEditor } from "../data/store";
 import { useCommandGroups } from "./command-groups";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
@@ -21,6 +22,9 @@ export function AppShell() {
   useLiveArrivals();
   const groups = useCommandGroups();
   const [drawer, setDrawer] = useState(false);
+  const editor = useIsEditor();
+  // Any other address an editor types or follows leads back to their one screen.
+  if (editor && pathname !== "/post") return <Navigate to="/post" replace />;
 
   return (
     <div className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-bg lg:grid-cols-[calc(232px*var(--fs,1))_minmax(0,1fr)] print:block print:h-auto print:overflow-visible">
@@ -74,8 +78,8 @@ export function AppShell() {
       </div>
 
       <CommandMenu groups={groups} />
-      <DealSheet />
-      <Composers />
+      {!editor && <DealSheet />}
+      {!editor && <Composers />}
     </div>
   );
 }

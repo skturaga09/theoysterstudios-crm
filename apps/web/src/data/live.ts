@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { useCrm } from "./store";
 import { api } from "../lib/api";
 import { IS_DEMO } from "../lib/demo";
+import { useSession } from "../lib/session";
 import type { Conversation } from "./types";
 
 type Seed = Omit<Conversation, "lastMessageAt" | "messages" | "id"> & { body: string };
@@ -31,6 +32,7 @@ const POOL: Seed[] = [
 export function useLiveArrivals() {
   useEffect(() => {
     if (!IS_DEMO) {
+      if (useSession.getState().me?.role === "editor") return; // editors have no Inbox
       // shortcut: polling every 30s; switch to server-sent events if leads need to appear instantly.
       const poll = async () => {
         if (document.hidden) return;

@@ -74,7 +74,13 @@ export function channelsFrom(s: IntegrationStatus): ChannelStatus[] {
  * Replaces every sample with real data: workspace, team, companies, contacts, deals, invoices, tasks,
  * activity, Inbox conversations (from the connected channels) and channel status. Lead history starts empty.
  */
-export async function loadCrm() {
+export async function loadCrm(role?: string) {
+  // Editors work from Post production alone: the API refuses them the rest, so clear the samples and stop there.
+  if (role === "editor") {
+    const [workspace, members, companies] = await Promise.all([api<Workspace>("/workspace"), api<Member[]>("/members"), api<Company[]>("/companies")]);
+    useCrm.setState({ workspace, members, companies, contacts: [], deals: [], invoices: [], tasks: [], activities: [], routing: [], projects: [], quotes: [], expenses: [], creditNotes: [], conversations: [], leads: [], channels: [] });
+    return;
+  }
   const [workspace, members, companies, contacts, deals, invoices, tasks, activities, routing, creditNotes, conversations, integrations, pipelines, projects, templates, quotes, expenses, finance] = await Promise.all([
     api<Workspace>("/workspace"),
     api<Member[]>("/members"),

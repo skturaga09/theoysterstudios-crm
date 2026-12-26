@@ -29,7 +29,7 @@ import { useContentItems, type ContentItem } from "../../data/content";
 import { expenseClient } from "../../data/finance";
 import { invoiceStatus, isMarketingClient, isMarketingLead, retainerStatus } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { useAccess, useCanEdit, useCrm } from "../../data/store";
+import { assignable, useAccess, useCanEdit, useCrm } from "../../data/store";
 import { ServiceCosts } from "../records/client";
 import type { Company, Contact } from "../../data/types";
 import { api } from "../../lib/api";
@@ -41,7 +41,7 @@ import { ScheduleMeet } from "../../components/schedule-meet";
 import { ClientName } from "../../components/client-name";
 
 const STATUS_TONE: Record<AccountStatus, PillTone> = { active: "ok", onboarding: "warn", on_hold: "risk" };
-const IN_PRODUCTION = new Set(["planning", "shooting", "editing"]);
+const IN_PRODUCTION = new Set(["planning", "shooting", "editing", "correction"]);
 const TO_PUBLISH = new Set(["approval", "ready"]);
 
 const isMarketing = isMarketingClient;
@@ -452,7 +452,7 @@ function TaskList({ c, tasks }: { c: Company; tasks: ReturnType<ReturnType<typeo
         }}
       >
         <Input aria-label="New task" placeholder="Add a task…" value={title} onChange={(e) => setTitle(e.target.value)} className="h-8 min-w-0 flex-1 basis-[160px]" />
-        <Select aria-label="Assign to" value={who} onChange={(e) => setWho(e.target.value)} className="w-[130px]">{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
+        <Select aria-label="Assign to" value={who} onChange={(e) => setWho(e.target.value)} className="w-[130px]">{assignable(members, who).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
         <Input type="date" aria-label="Due" value={due} onChange={(e) => setDue(e.target.value)} className="h-8 w-[140px]" />
         <Button type="submit" size="sm" disabled={!title.trim()}>Add</Button>
       </form>

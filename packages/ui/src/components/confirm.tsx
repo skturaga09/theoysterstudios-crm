@@ -44,7 +44,7 @@ export function Confirmer() {
   );
 }
 
-type AskText = { title: string; label: string; value?: string; placeholder?: string; hint?: ReactNode; confirm: string; resolve: (text: string | undefined) => void };
+type AskText = { title: string; label: string; value?: string; placeholder?: string; hint?: ReactNode; maxLength?: number; confirm: string; resolve: (text: string | undefined) => void };
 const useAskText = create<{ ask?: AskText }>(() => ({}));
 
 /** Asks for a short piece of text (e.g. a column name) in our own dialog. Resolves the trimmed text, or undefined on Cancel. */
@@ -80,7 +80,7 @@ function TextForm({ ask, answer }: { ask: AskText; answer: (text: string | undef
       <D.Title className="m-0 fs-16 font-semibold text-ink">{ask.title}</D.Title>
       <label className="mt-3 block">
         <span className="t-meta mb-1 block text-ink-3">{ask.label}</span>
-        <Input autoFocus value={text} placeholder={ask.placeholder} maxLength={40} onChange={(e) => setText(e.target.value)} />
+        <Input autoFocus value={text} placeholder={ask.placeholder} maxLength={ask.maxLength ?? 40} onChange={(e) => setText(e.target.value)} />
       </label>
       <D.Description asChild><div className="t-meta mt-1.5 text-ink-3">{ask.hint}</div></D.Description>
       <div className="mt-5 flex justify-end gap-2">

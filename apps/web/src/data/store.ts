@@ -3,7 +3,7 @@
  * deals, invoices, tasks and activity (see sync.ts); mutations update the screen first, then save to the API
  * and roll back if that fails. The inbox is still local-only until the channels are connected.
  */
-import { DEFAULT_FINANCE, type FinanceSettings, accessOf, type Area, DEFAULT_TEMPLATES, projectFromDeal, leastBusy, type Templates, formatCompact, type Business, type BusinessView, type RoutingRule, type Stage, DEFAULT_PIPELINES, stageIn, type Pipelines } from "@pinnacle/shared";
+import { roleOf, DEFAULT_FINANCE, type FinanceSettings, accessOf, type Area, DEFAULT_TEMPLATES, projectFromDeal, leastBusy, type Templates, formatCompact, type Business, type BusinessView, type RoutingRule, type Stage, DEFAULT_PIPELINES, stageIn, type Pipelines } from "@pinnacle/shared";
 import { create } from "zustand";
 import {
   ACTIVITIES,
@@ -543,6 +543,7 @@ export const useMe = () => {
   const session = useSession((s) => s.me);
   return (member ?? session)!;
 };
+export const useIsEditor = () => roleOf(useMe().role) === "editor";
 /** What my role may do in an area (the API enforces the same table). */
 export const useAccess = (area: Area) => accessOf(useMe().role, area);
 /** Only roles with full access to leads and clients hand them to someone else. */
@@ -560,6 +561,8 @@ export const canEditNow = (ownerId?: string) => {
   return a === "edit" || (a === "own" && ownerId === me!.id);
 };
 /** Default owner for new work: me, unless I'm the support login — then the first teammate. */
+/** Who leads, clients and tasks can be given to: everyone but editors, who see only Post production. Keeps whoever holds it now. */
+export const assignable = (members: Member[], current?: string) => members.filter((m) => roleOf(m.role) !== "editor" || m.id === current);
 export const defaultOwnerId = () => {
   const { members } = useCrm.getState();
   return members.some((m) => m.id === ME_ID) ? ME_ID : (members[0]?.id ?? ME_ID);

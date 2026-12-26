@@ -32,7 +32,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       const me = await api<SessionMember>("/me");
       useSession.setState({ me });
       setMeId(me.id);
-      await loadCrm();
+      await loadCrm(me.role);
       setGate({ kind: "ready" });
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) return setGate({ kind: "not-on-team", email: e.body?.email ?? auth.currentUser?.email ?? "" });

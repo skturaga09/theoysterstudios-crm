@@ -7,7 +7,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useId } from "react";
 import { NavLink } from "react-router";
 import { invoiceStatus, isMarketingClient, isOpen, onMarketingBoard, taskGroup } from "../data/derive";
-import { useCrm, useMe } from "../data/store";
+import { useCrm, useIsEditor, useMe } from "../data/store";
 import { auth } from "../lib/firebase";
 import { SIGNAL_COUNT, useNav, type CountKey } from "./nav";
 
@@ -34,6 +34,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const me = useMe();
   const studioName = useCrm((s) => s.workspace.studioName);
   const channels = useCrm((s) => s.channels);
+  const editor = useIsEditor();
   const counts = useCounts();
   const nav = useNav();
   // The phone drawer is a second sidebar; its highlight glides on its own.
@@ -102,7 +103,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </div>
         ))}
 
-        <div className="mt-5">
+        {!editor && <div className="mt-5">
           <NavLink to="/settings/integrations" onClick={onNavigate} className="t-eyebrow block px-2.5 pb-2 text-ink-3 hover:text-ink-2">
             Channels
           </NavLink>
@@ -123,7 +124,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               </li>
             ))}
           </ul>
-        </div>
+        </div>}
       </nav>
 
       <div className="flex items-center gap-2.5 border-t border-line px-3 py-2.5">

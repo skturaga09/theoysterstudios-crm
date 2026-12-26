@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
@@ -7,7 +8,7 @@ import { buildApp } from "./app";
 import { leadAlerts, morningSummary } from "./notifications";
 import { ensureAdmin, type Verify } from "./auth";
 import { syncGoogle } from "./google";
-import { invoiceTotals } from "@pinnacle/shared";
+import { invoiceTotals, istDay } from "@pinnacle/shared";
 import { billSubscriptions } from "./subscriptions";
 import { refreshToken } from "./instagram";
 import { connect } from "./db";
@@ -823,7 +824,7 @@ describe("api", () => {
     };
     const theirs = await project("Self access: given to them");
     const other = await project("Self access: someone else's");
-    for (const role of ["editor", "marketer", "crew"]) {
+    for (const role of ["marketer", "crew"]) {
       const email = `self-${role}@gmail.com`;
       const me = (await call("POST", "/members", { email, role })).json().id as string;
       const as = (method: "GET" | "POST" | "PATCH", url: string, payload?: object) => call(method, url, payload, `ok:${email}`);
@@ -844,50 +845,101 @@ describe("api", () => {
     }
   });
 
-  it("gives editors and performance marketers their own work, and checklist tasks to the right role", async () => {
+  it("editors reach their own videos on Post production and nothing else", async () => {
     const ed = (await call("POST", "/members", { email: "editor1@gmail.com", role: "editor" })).json();
-    const pm = (await call("POST", "/members", { email: "perf1@gmail.com", role: "marketer" })).json();
-    expect([ed.role, pm.role]).toEqual(["editor", "marketer"]);
-    const mine = (await call("POST", "/companies", { name: "Edit Client", ownerId: "sr", business: "marketing" })).json();
+    const pmgr = (await call("POST", "/members", { email: "pm-post@gmail.com", role: "pm" })).json();
+    await call("POST", "/members", { email: "perf-post@gmail.com", role: "marketer" });
+    const as = (who: string) => (method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, payload?: object) => call(method, url, payload, `ok:${who}@gmail.com`);
+    const editor = as("editor1"), pm = as("pm-post");
+    const mine = (await call("POST", "/companies", { name: "Edit Client", ownerId: "sr", business: "marketing", gstin: "29ABCDE1234F1Z5", subscription: { plan: "monthly", retainerPaise: 5000000 } })).json();
     const other = (await call("POST", "/companies", { name: "Not Theirs", ownerId: "sr", business: "marketing" })).json();
-    await call("POST", "/tasks", { title: "Edit the launch reel", dueAt: "2026-12-01T18:00:00+05:30", assigneeId: ed.id, companyId: mine.id });
-    const post = (await call("POST", "/content", { companyId: mine.id, title: "Launch reel" })).json();
-    const hidden = (await call("POST", "/content", { companyId: other.id, title: "Secret" })).json();
+    await call("POST", "/contacts", { name: "Dr Client", companyId: mine.id, ownerId: "sr", source: "web", phone: "+919800000001" });
+    const plain = (await call("POST", "/content", { companyId: other.id, title: "Not given to anyone" })).json();
+    expect(plain.postNo).toBeUndefined();
 
-    // The editor sees only the client they work on, updates its content, can't delete it or touch other clients.
-    expect((await call("GET", "/companies", undefined, "ok:editor1@gmail.com")).json().map((c: { id: string }) => c.id)).toEqual([mine.id]);
-    expect((await call("GET", "/content", undefined, "ok:editor1@gmail.com")).json().map((c: { id: string }) => c.id)).toEqual([post.id]);
-    expect((await call("PATCH", `/content/${post.id}`, { status: "approval", driveUrl: "https://drive.google.com/file/d/abc" }, "ok:editor1@gmail.com")).json()).toMatchObject({ status: "approval" });
-    expect((await call("PATCH", `/content/${hidden.id}`, { status: "approval" }, "ok:editor1@gmail.com")).statusCode).toBe(422);
-    expect((await call("DELETE", `/content/${post.id}`, undefined, "ok:editor1@gmail.com")).statusCode).toBe(403);
-    expect((await call("GET", "/deals", undefined, "ok:editor1@gmail.com")).json()).toEqual([]);
+    // A project manager gives a video to an editor: it gets the next PP number and today's date, and the editor is told.
+    const video = (await pm("POST", "/content", { companyId: mine.id, title: "Launch reel", editorId: ed.id, deadline: "2026-12-30", rawUrl: "https://drive.google.com/drive/folders/raw" })).json();
+    expect(video).toMatchObject({ postNo: "PP-0001", assignedAt: istDay(new Date()), assignedBy: pmgr.id, deadline: "2026-12-30" });
+    const second = (await pm("POST", "/content", { companyId: other.id, title: "Second", editorId: ed.id })).json();
+    expect(second.postNo).toBe("PP-0002");
+    expect((await pm("PATCH", `/content/${second.id}`, { editorId: null })).json()).toMatchObject({ postNo: "PP-0002" }); // still on the list, waiting for an editor
+    expect((await pm("PATCH", `/content/${plain.id}`, { editorId: pmgr.id })).statusCode).toBe(422); // not an editor
+    expect((await as("perf-post")("POST", "/content", { companyId: mine.id, title: "x", editorId: ed.id })).statusCode).toBe(403);
+
+    // The editor sees that one video, its client by name only, and themselves.
+    expect((await editor("GET", "/content")).json().map((c: { id: string }) => c.id)).toEqual([video.id]);
+    const clients = (await editor("GET", "/companies")).json();
+    expect(clients.map((c: { name: string }) => c.name)).toEqual(["Edit Client"]);
+    expect(JSON.stringify(clients)).not.toMatch(/29ABCDE|retainer/);
+    expect((await editor("GET", "/members")).json().map((m: { id: string }) => m.id)).toEqual([ed.id]);
+    expect((await editor("GET", "/notifications")).json()).toMatchObject([{ link: "/post", text: "Pm Post gave you a video to edit: Second" }, { link: "/post", text: "Pm Post gave you a video to edit: Launch reel" }]);
+
+    // They move it along and paste the output; the person who gave it hears about it, and hears back from them.
+    expect((await editor("PATCH", `/content/${video.id}`, { status: "approval", driveUrl: "https://drive.google.com/file/d/abc" })).json()).toMatchObject({ status: "approval" });
+    expect((await pm("GET", "/notifications")).json()[0]).toMatchObject({ kind: "approval", link: "/post" });
+    await pm("PATCH", `/content/${video.id}`, { status: "correction" });
+    expect((await editor("GET", "/notifications")).json()[0].text).toContain("asked for a correction");
+    for (const change of [{ title: "Renamed" }, { deadline: "2027-01-30" }, { editorId: null }, { status: "ready", rawUrl: null }]) expect((await editor("PATCH", `/content/${video.id}`, change)).statusCode).toBe(403);
+    expect((await editor("PATCH", `/content/${second.id}`, { status: "ready" })).statusCode).toBe(403); // no longer theirs
+    expect((await editor("DELETE", `/content/${video.id}`)).statusCode).toBe(403);
+
+    // Everything else is refused, whatever it is: every address the app registers, tried with each method.
+    const allowed = new Set(["GET /me", "GET /workspace", "GET /members", "GET /companies", "GET /content", "GET /notifications", "PATCH /content/:id", "POST /notifications/read"]);
+    const source = readFileSync(new URL("./app.ts", import.meta.url), "utf8");
+    const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)(?:<[^(]*>)?\("([^"]+)"/g)].map((m) => `${m[1]!.toUpperCase()} ${m[2]}`);
+    for (const [, name] of source.matchAll(/records\("([\w-]+)"/g)) routes.push(`GET /${name}`, `GET /${name}/:id`, `POST /${name}`, `PATCH /${name}/:id`, `DELETE /${name}/:id`);
+    let tried = 0;
+    for (const route of routes) {
+      const [method, url] = route.split(" ") as ["GET", string];
+      if (allowed.has(route) || url.startsWith("/public/") || url === "/healthz" || url.endsWith("/webhook") || url.endsWith("/callback")) continue;
+      expect((await editor(method, url.replace(/:\w+/g, "x"), method === "GET" ? undefined : {})).statusCode, route).toBe(403);
+      tried++;
+    }
+    expect(tried).toBeGreaterThan(80);
+    await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), gstin: "29ABCDE1234F1Z5" });
+    expect((await editor("GET", "/workspace")).json().gstin ?? "").toBe("");
+
+    // Tasks can't be given to an editor, who would never see them.
+    expect((await call("POST", "/tasks", { title: "Edit", dueAt: "2026-12-01T18:00:00+05:30", assigneeId: ed.id })).statusCode).toBe(422);
+    // Taking it off the list keeps the post on the client's content calendar.
+    expect((await pm("PATCH", `/content/${video.id}`, { postNo: null, editorId: null })).json().postNo).toBeUndefined();
+    expect((await editor("GET", "/content")).json()).toEqual([]);
+  });
+
+  it("gives performance marketers their own work, and checklist tasks to the right role", async () => {
+    const pm = (await call("POST", "/members", { email: "perf1@gmail.com", role: "marketer" })).json();
+    const mine = (await call("POST", "/companies", { name: "Retainer Client", ownerId: "sr", business: "marketing" })).json();
+    const other = (await call("POST", "/companies", { name: "Another Client", ownerId: "sr", business: "marketing" })).json();
+    await call("PATCH", `/members/${(await call("GET", "/members")).json().find((m: { email: string }) => m.email === "perf-post@gmail.com").id}`, { role: "crew" }); // one marketer, so the pick below is theirs
 
     // The performance marketer sees every client and lead, but can't change leads.
     const seen = (await call("GET", "/companies", undefined, "ok:perf1@gmail.com")).json().map((c: { id: string }) => c.id);
     expect(seen).toEqual(expect.arrayContaining([mine.id, other.id]));
     expect((await call("POST", "/deals", { title: "x", companyId: mine.id, valuePaise: 1, closeAt: "2026-12-01T00:00:00+05:30", ownerId: pm.id, channel: "web" }, "ok:perf1@gmail.com")).statusCode).toBe(403);
 
-    // A confirmed marketing lead: "Create the month's creatives" goes to the editor, "Campaign setup" to the marketer.
-    const d = (await call("POST", "/deals", { title: "Retainer for Edit Client", companyId: mine.id, valuePaise: 1, closeAt: "2026-12-01T00:00:00+05:30", ownerId: "sr", channel: "web", business: "marketing", stage: "won" })).json();
+    // A confirmed marketing lead: "Campaign setup" goes to the marketer; editors never see tasks, so the creatives stay with the manager.
+    const d = (await call("POST", "/deals", { title: "Retainer for them", companyId: mine.id, valuePaise: 1, closeAt: "2026-12-01T00:00:00+05:30", ownerId: "sr", channel: "web", business: "marketing", stage: "won" })).json();
     const proj = (await call("GET", `/projects?dealId=${d.id}`)).json()[0];
     const tasks = (await call("GET", `/tasks?projectId=${proj.id}`)).json() as { title: string; assigneeId: string }[];
-    expect(tasks.find((t) => t.title === "Create the month's creatives")?.assigneeId).toBe(ed.id);
+    expect(tasks.find((t) => t.title === "Create the month's creatives")?.assigneeId).toBe("sr");
     expect(tasks.find((t) => t.title === "Campaign setup")?.assigneeId).toBe(pm.id);
     expect(tasks.find((t) => t.title === "Kick-off call and onboarding")?.assigneeId).toBe("sr"); // no role: the manager
 
+    const helper = (await call("POST", "/members", { email: "helper1@gmail.com", role: "crew" })).json();
     // Everyone sees the meetings they're in (from their calendar, or booked by them), even without access to leads.
     await deps.db.collection<{ _id: string }>("activities").insertMany([
-      { _id: "act-meet-ed", type: "meeting", actorId: "calendar", memberIds: [ed.id], text: "has a meeting with Riya", meetingAt: "2026-12-02T05:30:00.000Z", at: "2026-11-30T05:30:00.000Z" },
+      { _id: "act-meet-crew", type: "meeting", actorId: "calendar", memberIds: [helper.id], text: "has a meeting with Riya", meetingAt: "2026-12-02T05:30:00.000Z", at: "2026-11-30T05:30:00.000Z" },
       { _id: "act-meet-other", type: "meeting", actorId: "calendar", memberIds: ["someone-else"], text: "has a meeting with Arjun", meetingAt: "2026-12-02T05:30:00.000Z", at: "2026-11-30T05:30:00.000Z" },
-      { _id: "act-note", type: "note", actorId: ed.id, text: "a note", at: "2026-11-30T05:30:00.000Z" },
+      { _id: "act-note", type: "note", actorId: helper.id, text: "a note", at: "2026-11-30T05:30:00.000Z" },
     ] as never);
-    expect((await call("GET", "/activities", undefined, "ok:editor1@gmail.com")).json().map((x: { id: string }) => x.id)).toEqual(["act-meet-ed"]);
+    expect((await call("GET", "/activities", undefined, "ok:helper1@gmail.com")).json().map((x: { id: string }) => x.id)).toEqual(["act-meet-crew"]);
 
-    // The editor pastes the draft's link on their task: it goes to Under review and the manager hears about it.
+    // A teammate pastes the draft's link on their task: it goes to Under review and the manager hears about it.
     const creatives = tasks.find((t) => t.title === "Create the month's creatives") as unknown as { id: string };
     await call("PATCH", `/projects/${proj.id}`, { managerId: (await call("GET", "/me")).json().id }); // the signed-in owner manages it
-    await call("PATCH", `/tasks/${creatives.id}`, { status: "in_progress" }, "ok:editor1@gmail.com");
-    const handed = (await call("PATCH", `/tasks/${creatives.id}`, { links: [{ label: "Draft v1", url: "https://drive.google.com/file/d/1Draft/view" }] }, "ok:editor1@gmail.com")).json();
+    await call("PATCH", `/tasks/${creatives.id}`, { assigneeId: helper.id });
+    await call("PATCH", `/tasks/${creatives.id}`, { status: "in_progress" }, "ok:helper1@gmail.com");
+    const handed = (await call("PATCH", `/tasks/${creatives.id}`, { links: [{ label: "Draft v1", url: "https://drive.google.com/file/d/1Draft/view" }] }, "ok:helper1@gmail.com")).json();
     expect(handed).toMatchObject({ status: "review", done: false });
     expect((await call("GET", "/notifications")).json().some((n: { kind: string; text: string }) => n.kind === "approval" && n.text.includes("sent “Create the month's creatives” for review"))).toBe(true);
     // Removing a link, or a second link once in review, doesn't move it again; Completed stays Completed.

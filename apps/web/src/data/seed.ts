@@ -42,6 +42,7 @@ export const MEMBERS: Member[] = [
   { id: "sr", name: "Saksham Rao", email: "saksham@theoysterstudios.in", role: "admin", title: "Founder", status: "active", lastSignInAt: ago(4), addedAt: at(-420) },
   { id: "rv", name: "Riya V", email: "riya@theoysterstudios.in", role: "pm", title: "Account lead", status: "active", lastSignInAt: ago(38), addedAt: at(-300) },
   { id: "ak", name: "Aditi K", email: "aditi.k@gmail.com", role: "crew", title: "Producer", status: "active", lastSignInAt: ago(60 * 20), addedAt: at(-210) },
+  { id: "nd", name: "Neel D", email: "neel@theoysterstudios.in", role: "editor", title: "Video editor", status: "active", lastSignInAt: ago(60 * 2), addedAt: at(-90) },
   { id: "dp", name: "Dev Patel", email: "dev@theoysterstudios.in", role: "sales", title: "New business", status: "active", lastSignInAt: ago(60 * 3), addedAt: at(-150) },
 ];
 

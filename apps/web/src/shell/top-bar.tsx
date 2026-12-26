@@ -1,5 +1,5 @@
 import { Button, Kbd, useCommandMenu } from "@pinnacle/ui";
-import { useAccess } from "../data/store";
+import { useAccess, useIsEditor } from "../data/store";
 import { useUi } from "../lib/ui-store";
 import { NotificationsBell } from "./notifications";
 import { CircleHelp, Menu, Plus, Search } from "lucide-react";
@@ -7,6 +7,7 @@ import { Link } from "react-router";
 
 export function TopBar({ onMenu }: { onMenu: () => void }) {
   const openCmd = () => useCommandMenu.getState().setOpen(true);
+  const editor = useIsEditor();
   const sales = useAccess("sales");
   const canLead = sales === "edit" || sales === "own";
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -20,15 +21,15 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         className="flex h-[34px] w-full max-w-[380px] items-center gap-2 rounded-control bg-sunken px-3 text-left t-dense text-ink-3 transition-colors duration-150 hover:text-ink-2"
       >
         <Search size={15} strokeWidth={1.5} aria-hidden />
-        <span className="flex-1 truncate">Search deals, people, conversations…</span>
+        <span className="flex-1 truncate">{editor ? "Search or jump to…" : "Search deals, people, conversations…"}</span>
         <Kbd className="hidden sm:inline-flex">{isMac ? "⌘K" : "Ctrl K"}</Kbd>
       </button>
       <div className="ml-auto flex items-center gap-2">
-        <Button asChild variant="ghost" size="icon-sm" aria-label="Playbook: how to use the CRM" title="Playbook">
+        {!editor && <Button asChild variant="ghost" size="icon-sm" aria-label="Playbook: how to use the CRM" title="Playbook">
           <Link to="/settings/playbook"><CircleHelp strokeWidth={1.5} /></Link>
-        </Button>
+        </Button>}
         <NotificationsBell />
-        <Button
+        {!editor && <Button
           variant="ink"
           size="sm"
           onClick={() => {
@@ -41,7 +42,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
           <Plus strokeWidth={1.5} />
           New
           <Kbd className="hidden border-on-ink/25 text-on-ink/60 sm:inline-flex">C</Kbd>
-        </Button>
+        </Button>}
       </div>
     </div>
   );

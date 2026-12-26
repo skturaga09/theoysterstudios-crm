@@ -15,6 +15,7 @@ export const STATUS_STYLE: Record<ContentStatus, string> = {
   shooting: "bg-signal-wash text-signal",
   editing: "bg-warn-wash text-warn",
   approval: "bg-[color-mix(in_srgb,#7c3aed_14%,transparent)] text-[#7c3aed]",
+  correction: "bg-risk-wash text-risk",
   ready: "bg-ok-wash text-ok",
   published: "bg-ok text-white",
 };
