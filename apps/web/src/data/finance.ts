@@ -2,9 +2,9 @@
  * Quotations, payment schedules and expenses: screen-first updates saved to the API (rolled back on failure),
  * and the derived "what's due" list that drives payment reminders.
  */
-import { addDays, DEFAULT_SAC, invoiceTotals, istDay, scheduleFrom, type Business, type ScheduleItem } from "@pinnacle/shared";
+import { addDays, DEFAULT_SAC, invoiceTotals, istDay, scheduleFrom, type Business, type Extra, type ScheduleItem } from "@pinnacle/shared";
 import { toast } from "@pinnacle/ui";
-import { api, save } from "../lib/api";
+import { api, save, type Confirmed } from "../lib/api";
 import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 import { ME_ID } from "./seed";
@@ -58,7 +58,7 @@ export async function acceptQuote(q: Quote) {
   if (!q.dealId) return true;
   const subtotal = invoiceTotals({ ...q, payments: [] }).subtotal;
   if (IS_DEMO) {
-    set((s) => ({ deals: s.deals.map((d) => (d.id === q.dealId ? { ...d, valuePaise: subtotal, schedule: d.schedule?.some((m) => m.invoiceId) ? d.schedule : q.schedule } : d)) }));
+    set((s) => ({ deals: s.deals.map((d) => (d.id === q.dealId ? { ...d, valuePaise: subtotal + extrasTotal(d), schedule: d.schedule?.some((m) => m.invoiceId) ? d.schedule : q.schedule } : d)) }));
     const deal = get().deals.find((d) => d.id === q.dealId);
     if (deal && deal.stage !== "won") get().moveDeal(deal.id, "won");
     return true;
@@ -73,6 +73,16 @@ export async function acceptQuote(q: Quote) {
 /** The plan's stages for a deal's value, dated from its event and confirmation. */
 export const planFor = (deal: Pick<Deal, "business" | "valuePaise" | "wonAt" | "eventDate">, amountPaise = deal.valuePaise) =>
   scheduleFrom(get().finance.plans[deal.business ?? "photography"], amountPaise, { confirmedAt: deal.wonAt ?? new Date().toISOString(), eventDate: deal.eventDate });
+
+export const extrasTotal = (d?: Pick<Deal, "extras">) => (d?.extras ?? []).reduce((a, x) => a + x.amountPaise, 0);
+
+/** Services added after confirming; the deal's value moves with them (the API does the same). The caller asks first. */
+export function setExtras(deal: Deal, extras: Extra[], confirmed: Confirmed) {
+  const prev = get().deals;
+  const valuePaise = Math.max(0, deal.valuePaise - extrasTotal(deal) + extrasTotal({ extras }));
+  set({ deals: prev.map((d) => (d.id === deal.id ? { ...d, extras, valuePaise } : d)) });
+  save(api(`/deals/${deal.id}/extras`, { method: "PUT", body: { extras }, confirmed }), () => set({ deals: prev }));
+}
 
 export async function setSchedule(dealId: string, schedule: ScheduleItem[], asked?: boolean) {
   const was = get().deals.find((d) => d.id === dealId);

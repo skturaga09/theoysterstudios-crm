@@ -23,6 +23,7 @@ import { Link, useNavigate } from "react-router";
 import { invoiceStatus, invoiceTotals } from "../../data/derive";
 import { probabilityOf } from "../../data/pipeline";
 import { leadOwners, useCanEdit, useCrm, useAccess } from "../../data/store";
+import { DealExtras } from "./deal-extras";
 import { DealPayments, DealQuotes } from "./deal-money";
 import type { Deal } from "../../data/types";
 import { changeStage } from "../../lib/actions";
@@ -313,6 +314,7 @@ export function DealSide({ deal }: { deal: Deal }) {
         </ul>
       </section>
       <DealQuotes deal={deal} />
+      <DealExtras deal={deal} />
       <DealPayments deal={deal} />
       <section>
         <h3 className="t-eyebrow m-0 mb-2 text-ink-3">Invoices · {invoices.length}</h3>

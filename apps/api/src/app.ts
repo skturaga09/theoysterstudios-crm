@@ -29,6 +29,7 @@ import {
   SetupProgressSchema,
   WorkspaceSchema,
   FinanceSettingsSchema,
+  ExtrasSchema,
   ScheduleSchema,
   ClientUpdateSchema,
   EnquirySchema,
@@ -1112,6 +1113,15 @@ export function buildApp({
       await db.collection("portalLinks").deleteMany({ projectId: p._id });
     },
   });
+  /** Starts the project of a service confirmed before the CRM made projects; its checklist counts from today. */
+  app.post<{ Params: { id: string } }>("/deals/:id/project", { preHandler: mayChange("projects", false) }, async (req, reply) => {
+    const deal = await db.collection<Doc>("deals").findOne({ _id: req.params.id });
+    if (!deal) return reply.code(404).send({ error: "Not found" });
+    if (deal.stage !== "won" || !deal.companyId) return reply.code(409).send({ error: "Confirm the booking first" });
+    if (await db.collection("projects").countDocuments({ dealId: deal._id })) return reply.code(409).send({ error: "It already has a project" });
+    await startProject({ ...deal, wonAt: now() });
+    return reply.code(201).send(out((await db.collection<Doc>("projects").findOne({ dealId: deal._id }))!));
+  });
   app.post<{ Params: { id: string } }>("/projects/:id/drive-folder", { preHandler: mayChange("projects", false) }, async (req, reply) => {
     try {
       return out(await ensureProjectDriveFolder(req.params.id, req.member._id));
@@ -1387,7 +1397,9 @@ export function buildApp({
     if (!deal) return;
     const subtotal = totalsOf({ supply: q.supply as "intra" | "inter", lines: q.lines as { qty: number; ratePaise: number }[], payments: [] }).subtotal;
     const invoiced = ((deal.schedule as { invoiceId?: string }[] | undefined) ?? []).some((m) => m.invoiceId);
-    const $set: Record<string, unknown> = { valuePaise: subtotal, ...(!invoiced && { schedule: q.schedule }) };
+    // Services added after confirming stay on top of a newly accepted quotation.
+    const added = ((deal.extras as { amountPaise: number }[] | undefined) ?? []).reduce((a, x) => a + x.amountPaise, 0);
+    const $set: Record<string, unknown> = { valuePaise: subtotal + added, ...(!invoiced && { schedule: q.schedule }) };
     if (deal.stage !== "won") Object.assign($set, { stage: "won", wonAt: now() });
     const saved = (await deals.findOneAndUpdate({ _id: deal._id }, { $set }, { returnDocument: "after" }))!;
     await onConfirmed(saved);
@@ -1504,6 +1516,18 @@ export function buildApp({
       if (m.invoiceId && !schedule.some((x) => x.id === m.id && x.invoiceId === m.invoiceId && x.amountPaise === m.amountPaise))
         return reply.code(409).send({ error: "A stage that has been invoiced can't be changed or removed" });
     return out((await db.collection<Doc>("deals").findOneAndUpdate({ _id: deal._id }, { $set: { schedule } }, { returnDocument: "after" }))!);
+  });
+
+  /** Services added after the booking was confirmed. The deal's value moves with them, so every total includes them. */
+  app.put<{ Params: { id: string } }>("/deals/:id/extras", { preHandler: adminOnly }, async (req, reply) => {
+    const { extras } = ExtrasSchema.parse(req.body);
+    const sum = extras.reduce((a, x) => a + x.amountPaise, 0);
+    const saved = await db.collection<Doc>("deals").findOneAndUpdate(
+      { _id: req.params.id, stage: "won" },
+      [{ $set: { valuePaise: { $max: [0, { $add: [{ $ifNull: ["$valuePaise", 0] }, sum, { $multiply: [-1, { $sum: "$extras.amountPaise" }] }] }] }, extras: { $literal: extras } } }],
+      { returnDocument: "after" },
+    );
+    return saved ? out(saved) : reply.code(409).send({ error: "Services can be added once the booking is confirmed" });
   });
 
   /** Raises the invoice for one stage of a deal's payment schedule (Finance and admins). */

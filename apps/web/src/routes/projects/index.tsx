@@ -1,7 +1,6 @@
 import {
   addDays,
   deliveryWindow,
-  splitNames,
   APPROVAL_LABEL,
   APPROVALS,
   BUSINESS_LABEL,
@@ -26,8 +25,8 @@ import {
   type ProjectStatus,
   type TaskStatus,
 } from "@pinnacle/shared";
-import { Avatar, Button, Checkbox, cn, Input, Pill, Segmented, Select, StrikeText, Textarea, toast, confirmDialog } from "@pinnacle/ui";
-import { ArrowLeft, ChevronDown, ExternalLink, FolderKanban, FolderPlus, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { Avatar, Button, Checkbox, cn, Input, Pill, Segmented, Select, StrikeText, Textarea, textDialog, toast, confirmDialog } from "@pinnacle/ui";
+import { ArrowLeft, ChevronDown, ExternalLink, FileText, FolderKanban, FolderPlus, MessageSquare, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ClientPhoto } from "../../components/client-photo";
@@ -41,7 +40,9 @@ import { dueOnDay, EditTask } from "../../components/edit-task";
 import { TaskLinks } from "../../components/task-links";
 import { Timeline } from "../../components/deal/timeline";
 import { ME_ID } from "../../data/seed";
+import { DealExtras } from "../../components/deal/deal-extras";
 import { DealPayments } from "../../components/deal/deal-money";
+import { eventLine } from "../../components/deal/deal-project";
 import { stageState } from "../../data/finance";
 import { assignable, useAccess, useCrm, useIsMarketer } from "../../data/store";
 import type { Project, ProjectEvent, Task } from "../../data/types";
@@ -49,6 +50,8 @@ import { usePref } from "../../lib/hooks";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { useFreelancers, usePeople } from "../../data/people";
+import { useUi } from "../../lib/ui-store";
+import { AddExpense } from "../money/expenses";
 import { trackSpotlight } from "../../lib/spotlight";
 import { type Change, changesBetween, confirmChange } from "../../lib/confirm-change";
 
@@ -321,8 +324,8 @@ export function ProjectRoute() {
           <fieldset disabled={!canEdit} className="contents"><Deliverables p={p} set={set} /></fieldset>
           {deal && canSeeSchedule && <DealPayments deal={deal} />}
         </div>
-        <fieldset disabled={!canEdit} className="contents">
         <aside className="flex min-w-0 flex-col gap-8">
+          <fieldset disabled={!canEdit} className="contents">
           <section>
             <h2 className="t-eyebrow m-0 mb-3 text-ink-3">Details</h2>
             <div className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5">
@@ -333,7 +336,7 @@ export function ProjectRoute() {
               </Select>
               <span className="t-meta text-ink-3">Started</span>
               <Input type="date" aria-label="Start date" value={p.startDate ?? ""} onChange={(e) => set({ startDate: e.target.value || undefined })} />
-              <span className="t-meta text-ink-3">{wedding ? "Wedding date" : "Due"}</span>
+              <span className="t-meta text-ink-3">{wedding ? "Event date" : "Due"}</span>
               <Input type="date" aria-label="Due date" value={p.dueDate ?? ""} onChange={(e) => void moveDate(p, tasks, e.target.value || undefined)} />
               {wedding && (
                 <>
@@ -365,7 +368,10 @@ export function ProjectRoute() {
           <Fold id="team" title={`Team · ${p.crew.length}`} summary={p.crew.length ? p.crew.map((c) => `${(s.members.find((m) => m.id === c.memberId) ?? usePeople.getState().freelancers.find((f) => f.id === c.freelancerId))?.name.split(" ")[0] ?? "?"} (${c.role})`).join(", ") : "Nobody added yet"}>
             <Crew p={p} set={set} />
           </Fold>
+          </fieldset>
+          {/* Money follows the finance rights, not who may edit the project. */}
           {canSeeFinance && <ProjectFinance p={p} seesProfit={finance === "edit"} />}
+          <fieldset disabled={!canEdit} className="contents">
           {canSeeCommunication && <ProjectCommunication p={p} />}
           <Fold id="other" title="Other details" summary={[p.notes ? "Notes" : "", p.links.length ? `${p.links.length} ${p.links.length === 1 ? "link" : "links"}` : ""].filter(Boolean).join(" · ") || "Notes and links"}>
             <section>
@@ -377,8 +383,8 @@ export function ProjectRoute() {
           {/* The client's page shows invoices and payments, so not to people who see only their own projects. */}
           {projects !== "own" && <ClientPortal p={p} canShare={canEdit} />}
           {canEdit && <ClientUpdates p={p} />}
+          </fieldset>
         </aside>
-        </fieldset>
       </div>
     </>
   );
@@ -387,6 +393,7 @@ export function ProjectRoute() {
 /** One-project financial truth: confirmed value, invoicing, collections, costs and profit. */
 function ProjectFinance({ p, seesProfit }: { p: Project; seesProfit: boolean }) {
   const s = useCrm();
+  const [spending, setSpending] = useState(false);
   const deal = p.dealId ? s.deals.find((d) => d.id === p.dealId) : undefined;
   const invoices = s.invoices.filter((i) => i.dealId === p.dealId && i.sent && !i.cancelled);
   const expenses = s.expenses.filter((e) => e.projectId === p.id);
@@ -429,6 +436,23 @@ function ProjectFinance({ p, seesProfit }: { p: Project; seesProfit: boolean }) 
           </span>
         )}
       </div>
+      {seesProfit && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {deal && <Button size="sm" variant="ink" onClick={() => useUi.getState().openComposer("invoice", { dealId: deal.id })}><FileText strokeWidth={1.5} /> Create invoice</Button>}
+          <Button size="sm" onClick={() => setSpending(!spending)}><Plus strokeWidth={1.5} /> {spending ? "Close" : "Add expense"}</Button>
+        </div>
+      )}
+      {seesProfit && spending && <div className="mt-3 rounded-card border border-line p-3"><AddExpense project={p} /></div>}
+      {seesProfit && expenses.length > 0 && (
+        <ul className="m-0 mt-3 list-none border-t border-line p-0">
+          {[...expenses].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5).map((e) => (
+            <li key={e.id} className="flex items-center gap-2 border-b border-line py-1.5 fs-12">
+              <span className="min-w-0 flex-1 truncate" title={e.description}>{e.description} <span className="text-ink-3">· {fmtDate(e.date)}</span></span>
+              <span className="font-mono">{formatFull(e.amountPaise)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 fs-12 text-ink-3">
         <Link to="/invoices" className="hover:text-ink hover:underline">{invoices.length} sent {invoices.length === 1 ? "invoice" : "invoices"}</Link>
         {seesProfit && <Link to="/expenses" className="hover:text-ink hover:underline">{expenses.length} project {expenses.length === 1 ? "expense" : "expenses"}</Link>}
@@ -480,37 +504,61 @@ function UrlField({ value, label, onSave, placeholder }: { value?: string; label
   );
 }
 
-/** Photographers or cinematographers on one function: how many, and who (names can come later). */
-function CrewSlot({ label, count, names, onChange }: { label: string; count?: number; names?: string[]; onChange: (count: number | undefined, names: string[] | undefined) => void }) {
-  const shown = Math.max(count ?? 0, names?.length ?? 0);
+/** Someone who can be put on a function: a team member ("m:id"), or salaried staff or a freelancer ("f:id"). */
+type Person = { value: string; name: string; group: "Team" | "Salaried staff" | "Freelancers"; skill?: string };
+
+/** How many are needed, and one box per person to choose who. Names typed before, or not on the list, still show. */
+function CrewSlot({ label, count, names = [], people, onCount, onPick }: { label: string; count?: number; names?: string[]; people: Person[]; onCount: (n: number) => void; onPick: (slot: number, who: { name: string; person?: Person } | undefined) => void }) {
+  const shown = Math.max(count ?? 0, names.length);
+  const low = (x: string) => x.toLowerCase();
+  // Before these boxes, team members were typed by first name.
+  const find = (name: string) => people.find((x) => low(x.name) === low(name)) ?? people.find((x) => x.group === "Team" && low(x.name.split(" ")[0]!) === low(name));
+  const chosen = names.map((n) => find(n)?.value);
   return (
-    <label className="flex min-w-0 items-center gap-2">
-      <span className="t-meta w-[9em] shrink-0 text-ink-3">{label}</span>
+    <div className="flex min-w-0 items-start gap-2">
+      <span className="t-meta w-[9em] shrink-0 pt-1.5 text-ink-3">{label}</span>
       <Input
         aria-label={`${label}: how many`}
         inputMode="numeric"
         defaultValue={shown || ""}
         key={`n${shown}`}
         placeholder="0"
+        onKeyDown={(x) => x.key === "Enter" && x.currentTarget.blur()}
         onBlur={(x) => {
           const n = Math.min(20, Math.max(0, Number(x.target.value.replace(/\D/g, "")) || 0));
-          if (n !== shown) onChange(n || undefined, names);
+          if (n !== shown) onCount(n);
         }}
         className="h-8 w-12 text-center font-mono"
       />
-      <Input
-        aria-label={`${label}: names`}
-        defaultValue={names?.join(", ") ?? ""}
-        key={`c${names?.join()}`}
-        placeholder="Names, e.g. Aniketh, Arun"
-        list="crew-names"
-        onBlur={(x) => {
-          const list = splitNames(x.target.value);
-          if (list.join() !== (names ?? []).join()) onChange(Math.max(count ?? 0, list.length) || undefined, list.length ? list : undefined);
-        }}
-        className="h-8 min-w-0 flex-1"
-      />
-    </label>
+      <span className="flex min-w-0 flex-1 flex-wrap gap-2">
+        {!shown && <span className="t-meta pt-1.5 text-ink-3">Type how many, then choose who</span>}
+        {Array.from({ length: shown }, (_, i) => (
+          <Select
+            key={i}
+            aria-label={`${label} ${i + 1}`}
+            value={names[i] ? (chosen[i] ?? "typed") : ""}
+            onChange={async (x) => {
+              const v = x.target.value;
+              if (v === "other") {
+                const name = (await textDialog({ title: `${label} ${i + 1}`, label: "Name", placeholder: "Someone who isn't on the list", confirm: "Add" }))?.trim();
+                return void (name && onPick(i, { name: name.slice(0, 60) }));
+              }
+              const person = people.find((y) => y.value === v);
+              onPick(i, person && { name: person.name.slice(0, 60), person });
+            }}
+            className={cn("h-8 w-full sm:w-[190px]", !names[i] && "text-ink-3")}
+          >
+            <option value="">{names[i] ? "Nobody" : `Choose person ${i + 1}`}</option>
+            {names[i] && !chosen[i] && <option value="typed">{names[i]}</option>}
+            {(["Team", "Salaried staff", "Freelancers"] as const).map((g) => {
+              const list = people.filter((y) => y.group === g);
+              return list.length > 0 && <optgroup key={g} label={g}>{list.map((y) => <option key={y.value} value={y.value} disabled={chosen.includes(y.value) && chosen[i] !== y.value}>{y.name}{y.skill && chosen[i] !== y.value ? ` · ${y.skill}` : ""}</option>)}</optgroup>;
+            })}
+            <option value="other">Someone else…</option>
+          </Select>
+        ))}
+      </span>
+    </div>
   );
 }
 
@@ -523,13 +571,6 @@ async function addColumn(business: Project["business"], label: string) {
   useCrm.setState({ templates: next });
 }
 
-/** "Haldi · 14 Oct · 5 hrs · Fishermanwarf · 2 photo, 1 video" */
-const eventLine = (e: ProjectEvent) => {
-  const n = (count?: number, names?: string[]) => Math.max(count ?? 0, names?.length ?? 0);
-  const team = [n(e.photo, e.photoCrew) && `${n(e.photo, e.photoCrew)} photo`, n(e.video, e.videoCrew) && `${n(e.video, e.videoCrew)} video`].filter(Boolean).join(", ");
-  return [e.date ? fmtDate(e.date) : "date to confirm", e.duration, e.venue, team, e.addOns].filter(Boolean).join(" · ");
-};
-
 /** The first time a function gets crew names, someone has to book and confirm them. */
 function crewTask(p: Project, tasks: Task[], before: ProjectEvent, after: ProjectEvent) {
   const names = [...(after.photoCrew ?? []), ...(after.videoCrew ?? [])];
@@ -538,7 +579,7 @@ function crewTask(p: Project, tasks: Task[], before: ProjectEvent, after: Projec
   if (tasks.some((t) => t.title.startsWith(title))) return;
   const today = istDay(new Date());
   const week = after.date ? addDays(after.date, -7) : addDays(today, 2);
-  useCrm.getState().addTask({ title: `${title} (${names.join(", ")})`, dueAt: dueOn(week < today ? today : week), assigneeId: p.managerId ?? ME_ID, projectId: p.id, dealId: p.dealId, companyId: p.companyId, business: p.business, status: "todo", priority: "high", approval: "none" });
+  useCrm.getState().addTask({ title, dueAt: dueOn(week < today ? today : week), assigneeId: p.managerId ?? ME_ID, projectId: p.id, dealId: p.dealId, companyId: p.companyId, business: p.business, status: "todo", priority: "high", approval: "none" });
   toast(`Added a task to book and confirm the ${after.name} crew`);
 }
 
@@ -547,7 +588,37 @@ function Functions({ p, set, tasks }: { p: Project; set: SetProject; tasks: Task
   const canAddColumn = useAccess("projects") === "edit";
   const [column, setColumn] = useState<string>();
   const freelancers = useFreelancers();
-  const crewNames = [...new Set([...freelancers.map((f) => f.name), ...useCrm.getState().members.map((m) => m.name.split(" ")[0]!)])];
+  const members = useCrm((s) => s.members);
+  const people: Person[] = [
+    ...assignable(members).map((m) => ({ value: `m:${m.id}`, name: m.name, group: "Team" as const })),
+    ...freelancers.map((f) => ({ value: `f:${f.id}`, name: f.name, group: f.employee ? ("Salaried staff" as const) : ("Freelancers" as const), skill: f.skill })),
+  ];
+  /** Puts someone in a box, swaps them or empties it. Anyone chosen from the list joins the project's team too. */
+  const pick = async (e: ProjectEvent, kind: "photo" | "video", slot: number, who?: { name: string; person?: Person }) => {
+    const key = `${kind}Crew` as const;
+    const was = e[key] ?? [];
+    const names = who ? (slot < was.length ? was.map((n, i) => (i === slot ? who.name : n)) : [...was, who.name]) : was.filter((_, i) => i !== slot);
+    if (slot >= was.length && !who) return;
+    const patch: Partial<ProjectEvent> = { [key]: names.length ? names : undefined, [kind]: Math.max(e[kind] ?? 0, was.length, names.length) || undefined };
+    const [type, id] = who?.person?.value.split(":") ?? [];
+    const joins = id && !p.crew.some((c) => (type === "m" ? c.memberId : c.freelancerId) === id);
+    // Filling an empty box only adds someone; changing who's there asks first.
+    if (slot < was.length && !(await confirmChange(`${p.name} · ${e.name}`, changesBetween(e, { [key]: patch[key] }), was[slot] && "The person before stays on the project's Team, with any fee, until you remove them there."))) return;
+    const role = kind === "photo" ? "Photographer" : "Cinematographer";
+    void set({
+      events: p.events.map((x) => (x.id === e.id ? { ...x, ...patch } : x)),
+      ...(joins && { crew: [...p.crew, type === "m" ? { memberId: id, role } : { freelancerId: id, role }] }),
+    }, true);
+    if (joins) toast(`${who!.name} is on the project's team`);
+    crewTask(p, tasks, e, { ...e, ...patch });
+  };
+  /** More boxes, or fewer: the last names go with their boxes. */
+  const resize = (e: ProjectEvent, kind: "photo" | "video", n: number) => {
+    const names = e[`${kind}Crew`] ?? [];
+    const patch = { [kind]: n || undefined, ...(names.length > n && { [`${kind}Crew`]: n ? names.slice(0, n) : undefined }) };
+    if (n > Math.max(e[kind] ?? 0, names.length)) return void set({ events: p.events.map((x) => (x.id === e.id ? { ...x, ...patch } : x)) }, true);
+    void change(e.id, patch);
+  };
   const change = async (id: string, patch: Partial<ProjectEvent>, changes?: Change[]) => {
     const before = p.events.find((e) => e.id === id);
     if (!(await confirmChange(`${p.name} · ${before?.name}`, changes ?? changesBetween(before, patch)))) return;
@@ -571,7 +642,6 @@ function Functions({ p, set, tasks }: { p: Project; set: SetProject; tasks: Task
   return (
     <Fold id="events" title={`Functions · ${p.events.length}`} summary={summary}>
     <section>
-      <datalist id="crew-names">{crewNames.map((n) => <option key={n} value={n} />)}</datalist>
       <ul className="m-0 list-none border-t border-line p-0">
         {p.events.map((e) => (
           <li key={e.id} className="border-b border-line py-3">
@@ -583,8 +653,8 @@ function Functions({ p, set, tasks }: { p: Project; set: SetProject; tasks: Task
               <Button size="icon-sm" variant="ghost" aria-label={`Remove ${e.name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${e.name}?`, body: "This function, with its date, venue and crew counts, comes off the project.", confirm: "Remove function" })) void set({ events: p.events.filter((x) => x.id !== e.id) }, true); }}><Trash2 strokeWidth={1.5} /></Button>
             </div>
             <div className="mt-2 flex flex-col gap-2 pl-1">
-              <CrewSlot label="Photographers" count={e.photo} names={e.photoCrew} onChange={(photo, photoCrew) => change(e.id, { photo, photoCrew })} />
-              <CrewSlot label="Cinematographers" count={e.video} names={e.videoCrew} onChange={(video, videoCrew) => change(e.id, { video, videoCrew })} />
+              <CrewSlot label="Photographers" count={e.photo} names={e.photoCrew} people={people} onCount={(n) => resize(e, "photo", n)} onPick={(i, who) => void pick(e, "photo", i, who)} />
+              <CrewSlot label="Cinematographers" count={e.video} names={e.videoCrew} people={people} onCount={(n) => resize(e, "video", n)} onPick={(i, who) => void pick(e, "video", i, who)} />
               <label className="flex min-w-0 items-center gap-2">
                 <span className="t-meta w-[9em] shrink-0 text-ink-3">Add-ons</span>
                 <Input aria-label={`${e.name} add-ons`} placeholder="Drone, LED wall, same-day edit…" {...text(e, "addOns")} className="h-8 min-w-0 flex-1" />
@@ -1064,6 +1134,7 @@ function Services({ p }: { p: Project }) {
         <p className="t-dense m-0">{deal?.service || deal?.title}{deal?.requirements && <span className="block fs-12 text-ink-3">{deal.requirements}</span>}</p>
       )}
       {accepted.map((q) => <Link key={q.id} to={`/quotes/${q.id}/agreement`} className="t-meta mt-1 mr-3 inline-block text-ink-3 hover:text-ink hover:underline">Agreement {q.number}{q.signature ? ` · signed by ${q.signature.name}` : ""}</Link>)}
+      {deal && <div className="mt-5"><DealExtras deal={deal} /></div>}
     </section>
   );
 }

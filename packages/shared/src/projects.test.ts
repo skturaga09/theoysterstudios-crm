@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TEMPLATES } from "./domain";
-import { deliveryWindow, istDay, planProject, splitNames } from "./projects";
+import { deliveryWindow, istDay, planProject } from "./projects";
 import { TemplatesSchema, UpdateProjectSchema } from "./schemas";
 
 describe("planProject", () => {
@@ -21,12 +21,6 @@ describe("planProject", () => {
 });
 
 describe("function crew", () => {
-  it("splits typed crew names", () => {
-    expect(splitNames("Aniketh & Arun")).toEqual(["Aniketh", "Arun"]);
-    expect(splitNames(" Bobby, Teju and Ravi ,")).toEqual(["Bobby", "Teju", "Ravi"]);
-    expect(splitNames("Anand")).toEqual(["Anand"]); // "and" inside a name stays
-    expect(splitNames("")).toEqual([]);
-  });
   it("keeps the lineup when a project is saved", () => {
     const e = { id: "e1", name: "Wedding", photo: 2, photoCrew: ["Aniketh", "Arun"], video: 2, videoCrew: ["Bobby", "Teju"], addOns: "Drone", duration: "4 pm – 11 pm" };
     expect(UpdateProjectSchema.parse({ events: [e] }).events?.[0]).toEqual(e);

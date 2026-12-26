@@ -1,4 +1,4 @@
-import { APPROVAL_LABEL, APPROVALS, istDay, PRIORITIES, PRIORITY_LABEL, TASK_STATUS_LABEL, TASK_STATUSES, type Approval, type Priority, type TaskStatus, parseRupees, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn } from "@pinnacle/shared";
+import { APPROVAL_LABEL, APPROVALS, istDay, PRIORITIES, PRIORITY_LABEL, TASK_STATUS_LABEL, TASK_STATUSES, type Approval, type Priority, type TaskStatus, parseRupees, unbilledLines, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn } from "@pinnacle/shared";
 import { Checkbox, cn, Segmented, Button, Input, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -555,11 +555,17 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
   const [deal, setDeal] = useState(editing ? (editing.dealId ?? "") : (fromDeal?.id ?? ""));
   const [issued, setIssued] = useState(editing ? istDate(editing.issuedAt) : plusDays(0));
   const [due, setDue] = useState(editing ? istDate(editing.dueAt) : plusDays(30));
+  // Opened from a lead or project: everything on it that hasn't been invoiced yet. A client on a monthly retainer
+  // is billed for it from Subscription, so once they've taken additional services only those are filled in.
+  const monthly = fromDeal?.business === "marketing" && !!fromDeal.extras?.length && !!s.companies.find((c) => c.id === fromDeal.companyId)?.subscription?.retainerPaise;
+  const [toBill] = useState(() => (fromDeal ? unbilledLines(fromDeal, s.invoices.filter((i) => i.dealId === fromDeal.id), monthly) : []));
   const [lines, setLines] = useState<LineDraft[]>(() =>
     editing
       ? editing.lines.map((l) => ({ desc: l.desc, sac: l.sac, qty: String(l.qty), rate: String(l.ratePaise / 100) }))
       : fromDeal
-        ? [{ desc: fromDeal.title, sac: DEFAULT_SAC, qty: "1", rate: String(fromDeal.valuePaise / 100) }]
+        ? toBill.length
+          ? toBill.map((l) => ({ desc: l.desc, sac: DEFAULT_SAC, qty: "1", rate: String(l.amountPaise / 100) }))
+          : [blankLine()]
         : [blankLine()],
   );
   const [supplyChoice, setSupplyChoice] = useState<"intra" | "inter" | undefined>(editing?.supply);
@@ -663,6 +669,12 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
 
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1.5 fs-12.5 font-medium">Items</legend>
+        {fromDeal && !editing && (
+          <p className="t-meta m-0 text-ink-3">
+            {!toBill.length ? "Everything on this project is already on an invoice. Add an item for anything more." : `What's left to invoice for ${fromDeal.title}, before GST.`}
+            {monthly && " The monthly retainer is invoiced from Subscription."}
+          </p>
+        )}
         {lines.map((l, i) => (
           <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-card border border-line p-2.5">
             <Input aria-label={`Item ${i + 1} description`} placeholder="Product shoot — 2 days" value={l.desc} onChange={(e) => setLine(i, { desc: e.target.value })} />

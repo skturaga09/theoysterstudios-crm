@@ -7,6 +7,7 @@ import { ScheduleMeet } from "../../components/schedule-meet";
 import { ClientName } from "../../components/client-name";
 import { DealStage } from "../../components/deal/deal-stage";
 import { DeleteDealButton } from "../../components/deal/deal-detail";
+import { UnstartedServices } from "../../components/deal/deal-project";
 import { Timeline } from "../../components/deal/timeline";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
@@ -112,6 +113,7 @@ export function ClientRoute() {
           <section>
             <h2 className="t-eyebrow m-0 mb-2 text-ink-3">Projects · {projects.length}</h2>
             <ProjectList projects={projects} />
+            <UnstartedServices companyId={c.id} />
           </section>
           {seesMoney && <ServiceCosts companyId={c.id} projects={projects} />}
           <section>

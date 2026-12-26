@@ -1239,6 +1239,38 @@ describe("api", () => {
     expect((await call("PUT", "/finance-settings", fin, "ok:pat@gmail.com")).statusCode).toBe(403);
   });
 
+  it("adds services to a confirmed booking (admins only) and starts a project for one confirmed without it", async () => {
+    const co = (await call("POST", "/companies", { name: "Extras & Co", ownerId: "sr", business: "photography" })).json();
+    const d = (await call("POST", "/deals", { title: "Event Photography", companyId: co.id, valuePaise: 100_00, closeAt: "2027-02-01T00:00:00+05:30", ownerId: "sr", channel: "instagram", business: "photography", stage: "proposal" })).json();
+    const hours = { id: "x1", name: "Additional hours", amountPaise: 20_00, date: "2026-12-26" };
+    const travel = { id: "x2", name: "$Travel", amountPaise: 5_00, date: "2026-12-26" };
+    expect((await call("PUT", `/deals/${d.id}/extras`, { extras: [hours] })).statusCode).toBe(409); // not confirmed yet
+    expect((await call("POST", `/deals/${d.id}/project`)).statusCode).toBe(409);
+    // Confirmed straight in the database, as deals were before projects existed.
+    await deps.db.collection<{ _id: string }>("deals").updateOne({ _id: d.id }, { $set: { stage: "won", wonAt: "2026-01-01T00:00:00Z" } });
+    expect((await call("PUT", `/deals/${d.id}/extras`, { extras: [hours, travel] })).json()).toMatchObject({ valuePaise: 125_00, extras: [hours, travel] });
+    expect((await call("PUT", `/deals/${d.id}/extras`, { extras: [{ ...hours, amountPaise: 30_00 }] })).json()).toMatchObject({ valuePaise: 130_00 });
+    expect((await call("PUT", `/deals/${d.id}/extras`, { extras: [{ ...hours, amountPaise: 0 }] })).statusCode).toBe(400);
+    await call("POST", "/members", { email: "extras-pm@gmail.com", role: "pm" });
+    expect((await call("PUT", `/deals/${d.id}/extras`, { extras: [] }, "ok:extras-pm@gmail.com")).statusCode).toBe(403);
+    // A quotation accepted later sets the booked part; what was added stays on top.
+    const q = (await call("POST", "/quotes", { companyId: co.id, dealId: d.id, ownerId: "sr", business: "photography", validUntil: "2027-12-31", lines: [{ desc: "Event", sac: "998383", qty: 1, ratePaise: 200_00 }], schedule: [] })).json();
+    await call("PATCH", `/quotes/${q.id}`, { status: "accepted" });
+    expect((await call("GET", `/deals/${d.id}`)).json().valuePaise).toBe(230_00);
+    await call("PUT", `/deals/${d.id}/extras`, { extras: [] });
+    expect((await call("GET", `/deals/${d.id}`)).json().valuePaise).toBe(200_00);
+
+    // The accepted quotation started its project, so there is nothing left to start.
+    expect((await call("POST", `/deals/${d.id}/project`)).statusCode).toBe(409);
+    await deps.db.collection("projects").deleteMany({ dealId: d.id });
+    await deps.db.collection("tasks").deleteMany({ dealId: d.id });
+    const p = await call("POST", `/deals/${d.id}/project`);
+    expect(p.statusCode).toBe(201);
+    const tasks = (await call("GET", `/tasks?projectId=${p.json().id}`)).json() as { dueAt: string }[];
+    expect(tasks.length).toBeGreaterThan(0);
+    expect(tasks.every((t) => +new Date(t.dueAt) > Date.now() - 86400_000)).toBe(true); // counted from today, not from last January
+  });
+
   it("notifies people of work given to them, new leads, late replies and their day", async () => {
     const nina = (await call("POST", "/members", { email: "nina@gmail.com", role: "pm" })).json().id;
     const as = "ok:nina@gmail.com";

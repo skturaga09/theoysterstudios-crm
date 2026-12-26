@@ -10,7 +10,7 @@ export type Change = { label: string; from?: string; to?: string };
 
 const LABEL: Record<string, string> = {
   ownerId: "Owner", assigneeId: "Assigned to", managerId: "Manager", editorId: "Editor", contactId: "Contact", companyId: "Client", projectId: "Project", dealId: "Lead", title: "Title", approval: "Client approval",
-  valuePaise: "Value", retainerPaise: "Monthly retainer", feePaise: "Fee", ratePaise: "Price", closeAt: "Close date", nextFollowUpAt: "Next follow-up", createdAt: "Enquiry date",
+  valuePaise: "Value", amountPaise: "Amount", retainerPaise: "Monthly retainer", feePaise: "Fee", ratePaise: "Price", closeAt: "Close date", nextFollowUpAt: "Next follow-up", createdAt: "Enquiry date",
   dueAt: "Due", startAt: "Start", quoteUrl: "Drive link", driveUrl: "Drive link", rawUrl: "Raw file link", scriptUrl: "Script link", referenceUrl: "Reference link",
   calendarUrl: "Content calendar link", brandAssetsUrl: "Brand assets link", gstin: "GSTIN", remind: "Calendar reminder", photo: "Photographers", video: "Cinematographers",
   photoCrew: "Photographer names", videoCrew: "Cinematographer names", person: "Doctor / person", lines: "Items", schedule: "Payment plan", contentOrder: "Column order",

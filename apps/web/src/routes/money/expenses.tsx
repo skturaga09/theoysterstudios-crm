@@ -8,7 +8,7 @@ import { Navigate } from "react-router";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { addExpense, expenseClient, removeExpense, updateExpense } from "../../data/finance";
-import type { Expense } from "../../data/types";
+import type { Expense, Project } from "../../data/types";
 import { useFreelancers } from "../../data/people";
 import { defaultBusiness, useAccess, useCrm } from "../../data/store";
 import { downloadCsv } from "../../lib/download";
@@ -169,12 +169,13 @@ export function ExpensesRoute() {
   );
 }
 
-function AddExpense() {
+/** `project`: opened on a project, so the expense is for it and the client and project aren't asked. */
+export function AddExpense({ project }: { project?: Project }) {
   const projects = useCrm((s) => s.projects);
   const companies = useCrm((s) => s.companies);
   const deals = useCrm((s) => s.deals);
   const freelancers = useFreelancers().filter((f) => !f.employee); // employees are paid from Team → Salaries
-  const blank = () => ({ date: istDay(new Date()), category: "Freelancers & crew" as ExpenseCategory, description: "", vendor: "", amount: "", gst: "", business: defaultBusiness() as Business, projectId: "", companyId: "", freelancerId: "", receiptUrl: "" });
+  const blank = () => ({ date: istDay(new Date()), category: "Freelancers & crew" as ExpenseCategory, description: "", vendor: "", amount: "", gst: "", business: (project?.business ?? defaultBusiness()) as Business, projectId: project?.id ?? "", companyId: project?.companyId ?? "", freelancerId: "", receiptUrl: "" });
   const [f, setF] = useState(blank);
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const clientName = (id: string) => companies.find((c) => c.id === id)?.name ?? "";
@@ -197,7 +198,7 @@ function AddExpense() {
   const people = PEOPLE_COST_CATEGORIES.includes(f.category);
   return (
     <form
-      className="grid grid-cols-2 gap-2 md:grid-cols-6"
+      className={cn("grid grid-cols-2 gap-2", !project && "md:grid-cols-6")}
       onSubmit={(e) => {
         e.preventDefault();
         const amountPaise = toPaise(f.amount);
@@ -222,20 +223,21 @@ function AddExpense() {
       }}
     >
       <Input type="date" aria-label="Date" value={f.date} onChange={(e) => set({ date: e.target.value })} />
-      <Select aria-label="Category" className="md:col-span-2" value={f.category} onChange={(e) => set({ category: e.target.value as ExpenseCategory })}>
+      <Select aria-label="Category" className={cn(!project && "md:col-span-2")} value={f.category} onChange={(e) => set({ category: e.target.value as ExpenseCategory })}>
         {EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
       </Select>
-      <Input aria-label="What for" placeholder="What for" value={f.description} onChange={(e) => set({ description: e.target.value })} className="col-span-2 md:col-span-3" />
+      <Input aria-label="What for" placeholder="What for" value={f.description} onChange={(e) => set({ description: e.target.value })} className={cn("col-span-2", !project && "md:col-span-3")} />
       {people && freelancers.length > 0 ? (
-        <Select aria-label="Freelancer" value={f.freelancerId} onChange={(e) => { const fr = freelancers.find((x) => x.id === e.target.value); set({ freelancerId: e.target.value, vendor: fr?.name ?? f.vendor, projectId: "" }); }} className="md:col-span-2">
+        <Select aria-label="Freelancer" value={f.freelancerId} onChange={(e) => { const fr = freelancers.find((x) => x.id === e.target.value); set({ freelancerId: e.target.value, vendor: fr?.name ?? f.vendor, projectId: project?.id ?? "" }); }} className={cn(project ? "col-span-2" : "md:col-span-2")}>
           <option value="">Paid to (not a freelancer)</option>
           {freelancers.map((x) => <option key={x.id} value={x.id}>{x.name}{x.skill ? ` · ${x.skill}` : ""}</option>)}
         </Select>
       ) : (
-        <Input aria-label="Paid to" placeholder="Paid to (optional)" value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className="md:col-span-2" />
+        <Input aria-label="Paid to" placeholder="Paid to (optional)" value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className={cn(project ? "col-span-2" : "md:col-span-2")} />
       )}
       <Input aria-label="Amount before GST in rupees" inputMode="decimal" placeholder="₹ amount" value={f.amount} onChange={(e) => set({ amount: e.target.value })} className="font-mono" />
       <Input aria-label="GST paid in rupees" inputMode="decimal" placeholder="₹ GST" value={f.gst} onChange={(e) => set({ gst: e.target.value })} className="font-mono" />
+      {!project && <>
       <Select aria-label="Business" className="md:col-span-2" value={f.business} onChange={(e) => set({ business: e.target.value as Business, projectId: "" })}>
         {BUSINESSES.map((b) => <option key={b} value={b}>{BUSINESS_SHORT[b]}</option>)}
       </Select>
@@ -260,8 +262,9 @@ function AddExpense() {
         <option value="">No project (overheads)</option>
         {projectOptions.map((p) => <option key={p.id} value={p.id}>{f.companyId ? "" : `${clientName(p.companyId)} · `}{p.name}{service(p)}{onCrew(p) ? " · on their crew" : ""}</option>)}
       </Select>
-      <Input aria-label="Receipt link" placeholder="Receipt link (Drive)" value={f.receiptUrl} onChange={(e) => set({ receiptUrl: e.target.value })} className="col-span-2 md:col-span-5" />
-      <Button type="submit" variant="ink">Add expense</Button>
+      </>}
+      <Input aria-label="Receipt link" placeholder="Receipt link (Drive)" value={f.receiptUrl} onChange={(e) => set({ receiptUrl: e.target.value })} className={cn("col-span-2", !project && "md:col-span-5")} />
+      <Button type="submit" variant="ink" className={cn(project && "col-span-2")}>Add expense</Button>
     </form>
   );
 }

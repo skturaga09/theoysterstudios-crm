@@ -35,6 +35,8 @@ import type { Company, Contact } from "../../data/types";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { useUi } from "../../lib/ui-store";
+import { UnstartedServices } from "../../components/deal/deal-project";
+import { ProjectList } from "../projects/index";
 import { ContentCalendar, STATUS_STYLE } from "./content";
 import { EditTask } from "../../components/edit-task";
 import { TaskLinks } from "../../components/task-links";
@@ -384,6 +386,10 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
       </div>
 
       <div className="flex flex-col gap-4">
+        <Card title="Projects">
+          <ProjectList projects={s.projects.filter((p) => p.companyId === c.id)} />
+          <UnstartedServices companyId={c.id} />
+        </Card>
         {seesMoney && <MonthByMonth companyId={c.id} />}
         {seesMoney && <section className={tile}><ServiceCosts companyId={c.id} projects={s.projects.filter((p) => p.companyId === c.id)} /></section>}
         <Card title={`Pending production · ${w.production.length}`} link={toContent}>

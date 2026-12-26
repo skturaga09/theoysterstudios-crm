@@ -161,7 +161,21 @@ async function pullProject(dealId: string) {
     projects: [project, ...s.projects.filter((p) => p.id !== project.id)],
     tasks: [...tasks, ...s.tasks.filter((t) => t.projectId !== project.id)],
   }));
-  toast(`Project started · ${tasks.length} tasks from the ${project.business === "marketing" ? "marketing" : "wedding"} checklist`);
+  toast(`Project started · ${tasks.length} tasks from the ${project.business === "marketing" ? "marketing" : "photography"} checklist`);
+}
+/** The project of a confirmed deal, built here: what the demo has instead of the API. */
+function demoProject(deal: Deal) {
+  const { projects, tasks: all, members, templates } = useCrm.getState();
+  const { project, tasks } = projectFromDeal(deal, templates, undefined, (role) => leastBusy(members, all.filter((t) => !t.done), role));
+  const projectId = uid("p");
+  useCrm.setState({ projects: [{ ...project, id: projectId }, ...projects], tasks: [...tasks.map((t) => ({ ...t, id: uid("t"), projectId })), ...all] });
+  toast(`Project started · ${tasks.length} tasks from the checklist`);
+}
+/** Starts the project of a confirmed service that never got one. */
+export async function startProjectOf(deal: Deal) {
+  if (IS_DEMO) return demoProject({ ...deal, wonAt: now() });
+  await api(`/deals/${deal.id}/project`, { method: "POST" });
+  await pullProject(deal.id);
 }
 
 
@@ -239,12 +253,8 @@ const raw = create<CrmState>((set, get) => ({
     save(request, rollback);
     // Confirmed: the API starts the project and its checklist; show them (the demo builds them here).
     if (stage === "won" && !get().projects.some((p) => p.dealId === id)) {
-      if (IS_DEMO) {
-        const { project, tasks } = projectFromDeal(moved, get().templates, undefined, (role) => leastBusy(get().members, get().tasks.filter((t) => !t.done), role));
-        const projectId = uid("p");
-        set({ projects: [{ ...project, id: projectId }, ...get().projects], tasks: [...tasks.map((t) => ({ ...t, id: uid("t"), projectId })), ...get().tasks] });
-        toast(`Project started · ${tasks.length} tasks from the checklist`);
-      } else void request.then(() => pullProject(id), () => {});
+      if (IS_DEMO) demoProject(moved);
+      else void request.then(() => pullProject(id), () => {});
     }
     return () => {
       rollback();
@@ -566,6 +576,7 @@ export const useMe = () => {
   return (member ?? session)!;
 };
 export const useIsEditor = () => roleOf(useMe().role) === "editor";
+export const useIsAdmin = () => roleOf(useMe().role) === "admin";
 export const useIsPm = () => roleOf(useMe().role) === "pm";
 export const useIsMarketer = () => roleOf(useMe().role) === "marketer";
 /** What my role may do in an area (the API enforces the same table). */

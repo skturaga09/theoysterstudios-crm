@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FINANCE } from "./domain";
-import { profitAndLoss, scheduleFrom } from "./finance";
+import { profitAndLoss, scheduleFrom, unbilledLines } from "./finance";
 
 describe("finance", () => {
   it("splits a booking across the plan; the parts add up and nothing is due before booking", () => {
@@ -29,5 +29,26 @@ describe("finance", () => {
       { month: "2026-10", business: "photography", revenuePaise: 900, expensesPaise: 300, profitPaise: 600 },
       { month: "2026-09", business: "marketing", revenuePaise: 0, expensesPaise: 50, profitPaise: -50 },
     ]);
+  });
+
+  it("works out what a project still has to be invoiced for", () => {
+    const x = (name: string, amountPaise: number, id = name) => ({ id, name, amountPaise, date: "2026-12-26" });
+    const inv = (...lines: [string, number][]) => ({ lines: lines.map(([desc, ratePaise]) => ({ desc, qty: 1, ratePaise })) });
+    const deal = { title: "Event Photography", valuePaise: 130_00, extras: [x("Additional hours", 20_00), x("Travel", 10_00)] };
+    const left = (invoices: Parameters<typeof unbilledLines>[1], monthly?: boolean) => unbilledLines(deal, invoices, monthly).map((l) => [l.desc, l.amountPaise]);
+
+    expect(left([])).toEqual([["Event Photography", 100_00], ["Additional hours", 20_00], ["Travel", 10_00]]);
+    // An advance comes off the booking; an added service already billed by name isn't billed again.
+    expect(left([inv(["Advance", 40_00])])).toEqual([["Event Photography · balance", 60_00], ["Additional hours", 20_00], ["Travel", 10_00]]);
+    expect(left([inv(["additional hours ", 20_00])])).toEqual([["Event Photography", 100_00], ["Travel", 10_00]]);
+    // More than the booking billed under other words reaches the added services; everything billed leaves nothing.
+    expect(left([inv(["Full shoot", 115_00])])).toEqual([["Additional hours", 5_00], ["Travel", 10_00]]);
+    expect(left([inv(["Event Photography", 100_00], ["Additional hours", 20_00], ["Travel", 10_00])])).toEqual([]);
+    // Cancelled invoices don't count, and a credit note gives its part back.
+    expect(left([{ ...inv(["Advance", 40_00]), cancelled: true }])).toHaveLength(3);
+    expect(left([{ ...inv(["Travel", 10_00]), credits: [{ taxablePaise: 10_00 }] }])).toHaveLength(3);
+    // The same service twice, billed once.
+    expect(unbilledLines({ title: "Wedding", valuePaise: 30_00, extras: [x("Hours", 10_00, "a"), x("Hours", 10_00, "b")] }, [inv(["Hours", 10_00])]).map((l) => l.amountPaise)).toEqual([10_00, 10_00]);
+    expect(left([], true)).toEqual([["Additional hours", 20_00], ["Travel", 10_00]]);
   });
 });

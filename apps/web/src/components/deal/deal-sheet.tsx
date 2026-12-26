@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { useCrm } from "../../data/store";
 import { useUi } from "../../lib/ui-store";
 import { DealActivity, DealHeading, DealMenu, DealProperties, NextStep } from "./deal-detail";
+import { DealProject } from "./deal-project";
 import { StageBar } from "./stage-bar";
 
 /** Right-side quick view for any deal. Full record lives at /deals/:id. */
@@ -40,6 +41,7 @@ export function DealSheet() {
           <DealHeading deal={deal} />
           <StageBar dealId={deal.id} stage={deal.stage} business={deal.business} />
           <NextStep key={deal.id + (deal.nextStep ?? "")} deal={deal} />
+          <DealProject deal={deal} />
           <section>
             <h3 className="t-eyebrow m-0 mb-1 text-ink-3">Properties</h3>
             <DealProperties key={deal.id} deal={deal} />

@@ -439,6 +439,9 @@ export const FinanceSettingsSchema = z.object({
 });
 
 export const ScheduleItemSchema = z.object({ id: smallId, label: z.string().trim().min(1).max(120), amountPaise: money, dueDate: day.optional(), invoiceId: id.optional() });
+/** Something the client added after confirming (extra hours, travel, a website), before GST; part of the deal's value. */
+export const ExtraSchema = z.object({ id: smallId, name: z.string().trim().min(1, "Name the service").max(120), amountPaise: money.positive("Add the amount"), date: day });
+export const ExtrasSchema = z.object({ extras: z.array(ExtraSchema).max(50) });
 export const ScheduleSchema = z.object({ schedule: z.array(ScheduleItemSchema).max(36) });
 
 const quoteLine = z.object({ desc: z.string().trim().min(1).max(400), sac: z.string().trim().regex(/^\d{4,8}$/), qty: z.number().positive(), ratePaise: money });

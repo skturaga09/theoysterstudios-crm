@@ -1,4 +1,4 @@
-import type { AccountStatus, ColumnType, PaymentStatus, LeadStatus, ExpenseCategory, ScheduleItem, Approval, Business, Channel, DeliverableStatus, Health, Paise, Priority, ProjectStatus, Role, Stage, TaskStatus } from "@pinnacle/shared";
+import type { AccountStatus, ColumnType, PaymentStatus, LeadStatus, ExpenseCategory, Extra, ScheduleItem, Approval, Business, Channel, DeliverableStatus, Health, Paise, Priority, ProjectStatus, Role, Stage, TaskStatus } from "@pinnacle/shared";
 
 export type ID = string;
 export type ISO = string;
@@ -92,6 +92,8 @@ export type Deal = {
   nextFollowUpAt?: ISO | null;
   /** Payment stages (before GST); each becomes an invoice when it's due. */
   schedule?: ScheduleItem[];
+  /** Services added after confirming; already counted in valuePaise. */
+  extras?: Extra[];
 };
 
 /** A quotation / proposal: priced lines, terms and the payment plan the client agrees to. */

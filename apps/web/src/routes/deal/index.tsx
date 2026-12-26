@@ -2,6 +2,7 @@ import { Button } from "@pinnacle/ui";
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { DealActivity, DealHeading, DealMenu, DealProperties, DealSide, NextStep } from "../../components/deal/deal-detail";
+import { DealProject } from "../../components/deal/deal-project";
 import { StageBar } from "../../components/deal/stage-bar";
 import { EmptyState } from "../../components/empty-state";
 import { useCrm } from "../../data/store";
@@ -33,6 +34,7 @@ export function DealRoute() {
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-8">
           <NextStep key={deal.id + (deal.nextStep ?? "")} deal={deal} />
+          <DealProject deal={deal} />
           <section>
             <h2 className="t-eyebrow m-0 mb-3 text-ink-2">Activity</h2>
             <DealActivity deal={deal} />
