@@ -174,7 +174,8 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
   const [due, setDue] = useState(plusDays(1));
   const [time, setTime] = useState("11:00");
   // Only admins and project managers give tasks to someone else.
-  const canAssign = useAccess("projects") === "edit";
+  const projects = useAccess("projects");
+  const canAssign = projects === "edit";
   const [assignee, setAssignee] = useState(() => (canAssign ? defaultOwnerId() : ME_ID));
   const [deal, setDeal] = useState(dealId ?? "");
   return (
@@ -186,7 +187,7 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
         if (!title.trim()) return;
         const d = s.deals.find((x) => x.id === deal);
         const view = useCrm.getState().businessView;
-        s.addTask({ title: title.trim(), dueAt: new Date(`${due}T${time}:00`).toISOString(), assigneeId: assignee, dealId: d?.id, companyId: d?.companyId, business: d?.business ?? (view === "all" ? undefined : view) });
+        s.addTask({ title: title.trim(), dueAt: new Date(`${due}T${time}:00`).toISOString(), assigneeId: assignee, dealId: d?.id, companyId: projects === "own" ? undefined : d?.companyId, business: d?.business ?? (view === "all" ? undefined : view) });
         toast("Task added");
         onDone();
       }}

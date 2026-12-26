@@ -814,6 +814,36 @@ describe("api", () => {
     await deps.db.collection("conversations").deleteMany({ channel: "facebook" }); // keep later alert counts clean
   });
 
+  it("a task can't be used to open a project, client or lead someone isn't on", async () => {
+    const dueAt = "2026-12-01T18:00:00+05:30";
+    const project = async (name: string) => {
+      const co = (await call("POST", "/companies", { name, ownerId: "sr", business: "marketing" })).json();
+      const p = (await call("POST", "/projects", { name, business: "marketing", companyId: co.id, crew: [], events: [], deliverables: [] })).json();
+      return { co: co.id as string, p: p.id as string };
+    };
+    const theirs = await project("Self access: given to them");
+    const other = await project("Self access: someone else's");
+    for (const role of ["editor", "marketer", "crew"]) {
+      const email = `self-${role}@gmail.com`;
+      const me = (await call("POST", "/members", { email, role })).json().id as string;
+      const as = (method: "GET" | "POST" | "PATCH", url: string, payload?: object) => call(method, url, payload, `ok:${email}`);
+      const given = (await call("POST", "/tasks", { title: "Given", dueAt, assigneeId: me, projectId: theirs.p })).json();
+      const task = { title: "Mine", dueAt, assigneeId: me };
+
+      for (const link of [{ projectId: other.p }, { companyId: other.co }, { projectId: theirs.p, companyId: other.co }]) {
+        expect((await as("POST", "/tasks", { ...task, ...link })).statusCode, `${role} create`).toBe(422);
+        expect((await as("PATCH", `/tasks/${given.id}`, link)).statusCode, `${role} change`).toBe(422);
+      }
+      expect((await as("GET", `/projects/${other.p}`)).statusCode).toBe(404);
+      if (role !== "marketer") expect((await as("POST", "/tasks", { ...task, dealId: "someone-elses-lead" })).statusCode).toBe(422); // marketers may see leads
+
+      // Their own work is unaffected: a personal task, one on their project and its client, and updating the given one.
+      expect((await as("POST", "/tasks", task)).statusCode).toBe(201);
+      expect((await as("POST", "/tasks", { ...task, projectId: theirs.p, companyId: theirs.co })).statusCode).toBe(201);
+      expect((await as("PATCH", `/tasks/${given.id}`, { projectId: theirs.p, status: "review" })).statusCode).toBe(200);
+    }
+  });
+
   it("gives editors and performance marketers their own work, and checklist tasks to the right role", async () => {
     const ed = (await call("POST", "/members", { email: "editor1@gmail.com", role: "editor" })).json();
     const pm = (await call("POST", "/members", { email: "perf1@gmail.com", role: "marketer" })).json();

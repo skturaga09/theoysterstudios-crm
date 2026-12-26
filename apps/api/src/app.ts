@@ -207,7 +207,7 @@ export function buildApp({
     if (access(req, "projects") !== "own") return undefined;
     const me = req.member._id;
     const viaTasks = (await db.collection<Doc>("tasks").find({ assigneeId: me, projectId: { $exists: true } }, { projection: { projectId: 1 } }).toArray()).map((t) => String(t.projectId));
-    return db.collection<Doc>("projects").find({ $or: [{ managerId: me }, { "crew.memberId": me }, { _id: { $in: viaTasks } }] }, { projection: { companyId: 1 } }).toArray();
+    return db.collection<Doc>("projects").find({ $or: [{ managerId: me }, { "crew.memberId": me }, { _id: { $in: viaTasks } }] }, { projection: { companyId: 1, dealId: 1 } }).toArray();
   };
   /** For roles that see only their own work: the clients of their projects and of the tasks given to them. */
   const crewCompanies = async (req: FastifyRequest) => {
@@ -1124,6 +1124,15 @@ export function buildApp({
     // Ticking a task done and moving it to "Done" are the same thing. Who finished it and when is recorded here,
     // by the server (not the device's clock); reopening clears both.
     check: async (next, existing, req) => {
+      // Having a task on a project or client opens it, so people who see only their own work can't point one elsewhere.
+      const mine = next.projectId || next.companyId || next.dealId ? await crewProjects(req) : undefined;
+      if (mine) {
+        const foreign =
+          (next.projectId && !mine.some((p) => p._id === next.projectId)) ||
+          (next.companyId && !(await crewCompanies(req))!.includes(String(next.companyId))) ||
+          (next.dealId && next.dealId !== existing?.dealId && access(req, "sales") === "none" && !mine.some((p) => p.dealId === next.dealId));
+        if (foreign) return "You can only add tasks for the projects and clients you work on";
+      }
       // Adding a link to work in progress hands it in for review (unless the change says otherwise).
       const added = Array.isArray(next.links) && next.links.length > ((existing?.links as unknown[] | undefined)?.length ?? 0);
       if (added && existing && !existing.done && next.status === undefined && next.done === undefined && existing.status !== "review") next.status = "review";
