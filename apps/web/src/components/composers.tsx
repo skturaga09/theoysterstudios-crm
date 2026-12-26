@@ -24,11 +24,8 @@ function Field({ label, children, hint }: { label: string; children: ReactNode; 
   );
 }
 
-const plusDays = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
-};
+/** Today in India plus n days. */
+const plusDays = (n: number) => istDay(new Date(Date.now() + n * 86400_000));
 
 /** New lead, laid out like the client's brief. Creates the client (company or couple) and contact with it. */
 function NewDealForm({ stage, business: initialBusiness, onDone }: { stage?: string; business?: Business; onDone: () => void }) {
@@ -173,8 +170,9 @@ function NewDealForm({ stage, business: initialBusiness, onDone }: { stage?: str
 function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }) {
   const s = useCrm();
   const [title, setTitle] = useState("");
-  const [due, setDue] = useState(plusDays(1));
-  const [time, setTime] = useState("11:00");
+  const [due, setDue] = useState(plusDays(0));
+  // The end of the working day, or of the day itself once that has passed, so a new task isn't late already.
+  const [time, setTime] = useState(() => (new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" }) < "17:30" ? "18:00" : "23:59"));
   // Only admins and project managers give tasks to someone else.
   const projects = useAccess("projects");
   const canAssign = projects === "edit";

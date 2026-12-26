@@ -259,6 +259,12 @@
   letter-spacing: -0.02em;
   font-variant-numeric: lining-nums tabular-nums;
 }
+/* A soft colour with readable text of the same hue, in light and dark: for telling kinds of things apart. */
+@utility tint-* {
+  --tint: --value([color]);
+  background-color: color-mix(in srgb, var(--tint) 14%, transparent);
+  color: color-mix(in srgb, var(--tint) 72%, var(--ink));
+}
 @utility tnum {
   font-variant-numeric: tabular-nums;
 }

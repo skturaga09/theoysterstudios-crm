@@ -20,6 +20,17 @@ export const STATUS_STYLE: Record<ContentStatus, string> = {
   ready: "bg-ok-wash text-ok",
   published: "bg-ok text-white",
 };
+/** Each kind of post's colour, in all three views. */
+const TYPE_STYLE: Record<string, string> = {
+  Reel: "tint-[#e11d62]",
+  Carousel: "tint-[#0284c7]",
+  "Static post": "tint-[#0d9488]",
+  Story: "tint-[#b7791f]",
+  Video: "tint-[#4f46e5]",
+  Other: "bg-sunken text-ink-2",
+};
+const SORTS = { order: "My order", title: "Title A–Z", shootDate: "Shoot date", publishDate: "Publish date", status: "Status" } as const;
+type SortBy = keyof typeof SORTS;
 const url = /^https?:\/\/\S+$/;
 
 /** Shows a cell's whole text while the mouse is on it: long titles are cut off in the table. */
@@ -78,6 +89,14 @@ const shiftMonth = (m: string, n: number) => {
 };
 /** Manual order first (rows dragged into place), then by publish date. */
 const byOrder = (a: ContentItem, b: ContentItem) => (a.position ?? 1e12) - (b.position ?? 1e12) || (a.publishDate ?? "9999").localeCompare(b.publishDate ?? "9999");
+/** The chosen order; ties, and posts without that date, keep the manual order (undated last). */
+const sorted = (items: ContentItem[], by: SortBy) => {
+  const list = [...items].sort(byOrder);
+  if (by === "order") return list;
+  if (by === "title") return list.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+  if (by === "status") return list.sort((a, b) => CONTENT_STATUSES.indexOf(a.status) - CONTENT_STATUSES.indexOf(b.status));
+  return list.sort((a, b) => (a[by] ?? "9999").localeCompare(b[by] ?? "9999"));
+};
 
 /**
  * A client's content calendar, one month's plan at a time (like a "Jeevaa November content" page): the same posts as
@@ -90,22 +109,33 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
   const [view, setView] = usePref<"table" | "calendar" | "kanban">("content.view", "table");
   const [month, setMonth] = useState(istDay(new Date().toISOString()).slice(0, 7));
   const [query, setQuery] = useState("");
+  const [type, setType] = useState("");
+  const [status, setStatus] = useState("");
+  const [picked, setPerson] = useState("");
+  const [sort, setSort] = useState<SortBy>("order");
   const [openId, setOpenId] = useState<string>();
   const q = query.trim().toLowerCase();
   const mine = all.filter((c) => c.companyId === companyId);
-  const matches = (c: ContentItem) => !q || [c.title, c.person, c.caption, c.type, ...Object.values(c.extra ?? {})].some((x) => x?.toLowerCase().includes(q));
-  const items = mine.filter((c) => monthOf(c) === month).filter(matches).sort(byOrder);
+  const people = [...new Set(mine.map((c) => c.person?.trim()).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
+  const person = people.includes(picked) ? picked : ""; // someone from the client opened before
+  const narrowed = !!(q || type || status || person);
+  const showAll = () => { setQuery(""); setType(""); setStatus(""); setPerson(""); setSort("order"); };
+  const matches = (c: ContentItem) => (!type || c.type === type) && (!status || c.status === status) && (!person || c.person?.trim() === person) && (!q || [c.title, c.person, c.caption, c.type, ...Object.values(c.extra ?? {})].some((x) => x?.toLowerCase().includes(q)));
+  const plan = mine.filter((c) => monthOf(c) === month).sort(byOrder);
+  const items = sorted(plan.filter(matches), sort);
   const open = all.find((c) => c.id === openId);
   const add = async (patch: Partial<ContentItem> = {}) => {
-    const last = items.at(-1)?.position;
+    const last = plan.at(-1)?.position;
     const saved = await addContent({ companyId, title: "New post", type: "Reel", status: "planning", month: patch.publishDate?.slice(0, 7) ?? month, ...(last !== undefined && { position: last + 10 }), ...patch });
     if (saved && view !== "table") setOpenId(saved.id);
     return saved;
   };
   /** From the New post buttons: in the table, the new row's title is selected, ready to type over. */
   const addAndShow = async () => {
-    const at = items.length;
-    if (!(await add()) || view !== "table") return;
+    const at = plan.length;
+    if (!(await add())) return;
+    showAll(); // a new, empty post would be hidden by the filters
+    if (view !== "table") return;
     window.setTimeout(() => {
       const cell = document.querySelector<HTMLInputElement>(`[data-cell="${at}:title"]`);
       cell?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -131,7 +161,7 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
           <Search size={14} strokeWidth={1.5} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
           <Input aria-label="Search content" placeholder="Search content" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 pl-8" />
         </label>
-        <span className="t-meta text-ink-3">{items.length} {items.length === 1 ? "post" : "posts"} in {monthName(month)}</span>
+        <span className="t-meta text-ink-3">{narrowed && `${items.length} of `}{plan.length} {plan.length === 1 ? "post" : "posts"} in {monthName(month)}</span>
         <Segmented
           label="View"
           value={view}
@@ -145,8 +175,33 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
         />
       </div>
 
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)} className={cn("h-8 w-[130px]", TYPE_STYLE[type])}>
+          <option value="">All types</option>
+          {CONTENT_TYPES.map((t) => <option key={t}>{t}</option>)}
+        </Select>
+        <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className={cn("h-8 w-[160px]", status && STATUS_STYLE[status as ContentStatus])}>
+          <option value="">All statuses</option>
+          {CONTENT_STATUSES.map((st) => <option key={st} value={st}>{CONTENT_STATUS_LABEL[st]}</option>)}
+        </Select>
+        {people.length > 0 && (
+          <Select aria-label="Filter by person" value={person} onChange={(e) => setPerson(e.target.value)} className="h-8 w-[170px]">
+            <option value="">Everyone</option>
+            {people.map((x) => <option key={x}>{x}</option>)}
+          </Select>
+        )}
+        {view !== "calendar" && (
+          <label className="flex items-center gap-2"><span className="t-meta text-ink-3">Sort by</span>
+            <Select value={sort} onChange={(e) => setSort(e.target.value as SortBy)} className="h-8 w-[140px]">
+              {Object.entries(SORTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </Select>
+          </label>
+        )}
+        {(narrowed || sort !== "order") && <Button size="sm" variant="ghost" onClick={showAll}>Clear</Button>}
+      </div>
+
       {view === "table" ? (
-        <ContentTable company={company} items={items} canEdit={canEdit} canDelete={canDelete} onOpen={setOpenId} onAdd={add} onNew={addAndShow} />
+        <ContentTable whole={!narrowed && sort === "order"} company={company} items={items} canEdit={canEdit} canDelete={canDelete} onOpen={setOpenId} onAdd={add} onNew={addAndShow} />
       ) : view === "calendar" ? (
         <ContentMonth items={mine.filter(matches)} month={month} setMonth={setMonth} onOpen={setOpenId} onAdd={canEdit ? (d) => void add({ publishDate: d }) : undefined} />
       ) : (
@@ -164,7 +219,8 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
 
 type Col = { key: string; label: string; custom?: { id: string; label: string; type?: ColumnType } };
 
-function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew }: { company?: Company; items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: (patch?: Partial<ContentItem>) => Promise<ContentItem | undefined>; onNew: () => Promise<void> }) {
+/** `whole`: the full month in its own order. Rows can only be dragged, and Enter only adds a row, in that view. */
+function ContentTable({ whole, company, items, canEdit, canDelete, onOpen, onAdd, onNew }: { whole: boolean; company?: Company; items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: (patch?: Partial<ContentItem>) => Promise<ContentItem | undefined>; onNew: () => Promise<void> }) {
   const head = "px-2 py-2 text-left font-mono fs-10.5 font-normal tracking-wide text-ink-3 uppercase whitespace-nowrap";
   const cell = "h-8 w-full rounded-control border border-transparent bg-transparent px-2 fs-12.5 hover:border-line focus:border-line-2 focus:bg-surface focus:outline-none disabled:hover:border-transparent";
   const custom = company?.contentColumns ?? [];
@@ -184,7 +240,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
     await confirmClosed(); // leaving the cell may have asked about its change
     const focus = (r: number) => window.setTimeout(() => document.querySelector<HTMLElement>(`[data-cell="${r}:${key}"]`)?.focus(), 60);
     if (row < items.length - 1) return focus(row + 1);
-    if (canEdit && (await onAdd())) focus(row + 1);
+    if (canEdit && whole && (await onAdd())) focus(row + 1);
   };
   const text = (c: ContentItem, i: number, key: "title" | "person" | "caption", placeholder: string) => (
     <FullText text={c[key]}><input data-cell={`${i}:${key}`} key={`${c.id}-${key}-${c[key] ?? ""}`} aria-label={`${key} of ${c.title}`} readOnly={!canEdit} defaultValue={c[key] ?? ""} placeholder={placeholder} className={cell} onFocus={noTipOnFocus} onKeyDown={(e) => void enter(e, i, key)} onBlur={(e) => {
@@ -200,7 +256,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
       case "person": return text(c, i, "person", "—");
       case "caption": return text(c, i, "caption", "Caption…");
       case "type":
-        return <select data-cell={`${i}:type`} aria-label={`Type of ${c.title}`} disabled={!canEdit} value={c.type} onKeyDown={(e) => void enter(e, i, "type")} onChange={(e) => updateContent(c.id, { type: e.target.value })} className={cn(cell, "w-[120px]")}>{CONTENT_TYPES.map((t) => <option key={t}>{t}</option>)}</select>;
+        return <select data-cell={`${i}:type`} aria-label={`Type of ${c.title}`} disabled={!canEdit} value={c.type} onKeyDown={(e) => void enter(e, i, "type")} onChange={(e) => updateContent(c.id, { type: e.target.value })} className={cn("h-7 w-[120px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", TYPE_STYLE[c.type])}>{CONTENT_TYPES.map((t) => <option key={t}>{t}</option>)}</select>;
       case "shootDate":
         return <Input type="date" aria-label={`Shoot date of ${c.title}`} disabled={!canEdit} value={c.shootDate ?? ""} onChange={(e) => updateContent(c.id, { shootDate: e.target.value || undefined })} className={cn(cell, "w-[140px] font-mono")} />;
       case "publishDate":
@@ -294,7 +350,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
               className={cn("border-b border-line last:border-0 hover:bg-hover/50", dragRow === c.id && "opacity-40", overRow === c.id && dragRow && dragRow !== c.id && "shadow-[inset_0_2px_0_var(--signal)]")}
             >
               <td className="w-6 px-0.5">
-                {canEdit && (
+                {canEdit && whole && (
                   <span draggable onDragStart={(e) => { setDragRow(c.id); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { setDragRow(undefined); setOverRow(undefined); }} aria-label={`Drag ${c.title} to reorder`} title="Drag to reorder" className="grid h-8 w-5 cursor-grab place-items-center text-ink-3 hover:text-ink active:cursor-grabbing">
                     <GripVertical size={14} strokeWidth={1.5} />
                   </span>
@@ -314,7 +370,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
           <Plus size={14} strokeWidth={1.5} /> New item
         </button>
       )}
-      {!items.length && !canEdit && <p className="t-meta px-4 py-6 text-ink-3">Nothing planned for this month yet.</p>}
+      {!items.length && (!whole || !canEdit) && <p className="t-meta px-4 py-6 text-ink-3">{whole ? "Nothing planned for this month yet." : "No posts match these filters."}</p>}
     </div>
   );
 }
@@ -352,8 +408,9 @@ function ContentMonth({ items, month, setMonth, onOpen, onAdd }: { items: Conten
                 {onAdd && <button aria-label={`New post on ${fmtDate(d)}`} onClick={() => onAdd(d)} className="ml-auto hidden size-5 place-items-center rounded text-ink-3 group-hover:grid hover:bg-hover hover:text-ink"><Plus size={12} strokeWidth={1.5} /></button>}
               </span>
               {list.map((c) => (
-                <button key={c.id} onClick={() => onOpen(c.id)} title={`${c.title} · ${CONTENT_STATUS_LABEL[c.status]}`} className={cn("truncate rounded-[6px] px-1.5 py-0.5 text-left fs-11 font-medium", STATUS_STYLE[c.status])}>
-                  {c.title}
+                <button key={c.id} onClick={() => onOpen(c.id)} title={`${c.title} · ${c.type} · ${CONTENT_STATUS_LABEL[c.status]}`} className={cn("flex items-center gap-1 rounded-[6px] px-1 py-0.5 text-left fs-11 font-medium", STATUS_STYLE[c.status])}>
+                  <span className="shrink-0 rounded-[4px] bg-surface"><span className={cn("block rounded-[4px] px-1 fs-10", TYPE_STYLE[c.type])}>{c.type}</span></span>
+                  <span className="truncate">{c.title}</span>
                 </button>
               ))}
             </div>
@@ -407,7 +464,7 @@ function ContentKanban({ items, canEdit, onOpen }: { items: ContentItem[]; canEd
                 className={cn("rounded-[12px] bg-surface p-2.5 text-left shadow-rest transition-shadow hover:shadow-pop", canEdit && "cursor-grab active:cursor-grabbing")}
               >
                 <span className="t-dense block font-medium">{c.title}</span>
-                <span className="mt-1 block fs-11 text-ink-3">{[c.type, c.person, c.publishDate && fmtDate(c.publishDate)].filter(Boolean).join(" · ")}</span>
+                <span className="mt-1.5 flex flex-wrap items-center gap-1.5 fs-11 text-ink-3"><span className={cn("rounded-full px-2 py-0.5 font-medium", TYPE_STYLE[c.type])}>{c.type}</span>{[c.person, c.publishDate && fmtDate(c.publishDate)].filter(Boolean).join(" · ")}</span>
               </button>
             ))}
             {!list.length && <p className="m-0 rounded-[12px] border border-dashed border-line-2 px-2 py-4 text-center fs-11.5 text-ink-3">{canEdit ? "Drop here" : "Nothing"}</p>}
