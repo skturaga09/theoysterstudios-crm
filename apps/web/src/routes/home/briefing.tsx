@@ -79,7 +79,7 @@ const DAY_END = 21;
 const KIND = {
   meeting: { tone: "bg-ok", label: "Meeting" },
   "follow-up": { tone: "bg-signal", label: "Follow-up" },
-  task: { tone: "bg-ink", label: "Task" },
+  task: { tone: "bg-[#4f46e5]", label: "Task" },
 } as const;
 
 export function TodayRail() {

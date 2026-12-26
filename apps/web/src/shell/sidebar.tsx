@@ -55,7 +55,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div key={si} className={cn(si > 0 && "mt-5")}>
             {section.label && <div className="t-eyebrow px-2.5 pb-2 text-ink-3">{section.label}</div>}
             <ul className="m-0 flex list-none flex-col gap-px p-0">
-              {section.items.map(({ to, label, icon: Icon, count }) => {
+              {section.items.map(({ to, label, icon: Icon, hue, count }) => {
                 const n = count ? counts[count] : undefined;
                 return (
                   <li key={to}>
@@ -73,7 +73,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                       {({ isActive }) => (<>
                       {/* One highlight that glides to whichever item is open. */}
                       {isActive && <motion.span layoutId="nav-active" aria-hidden className="absolute inset-0 -z-[1] rounded-control bg-surface shadow-rest" transition={spring.snappy} />}
-                      <Icon size={16} strokeWidth={1.5} className="shrink-0" aria-hidden />
+                      <Icon size={16} strokeWidth={1.75} className="shrink-0" style={{ color: hue }} aria-hidden />
                       <span className="flex-1 truncate">{label}</span>
                       {n !== undefined && n > 0 && (
                         <span className="relative h-4 overflow-hidden">

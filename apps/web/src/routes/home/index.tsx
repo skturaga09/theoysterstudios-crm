@@ -20,7 +20,9 @@ import { useUi } from "../../lib/ui-store";
 import { LeadFlow } from "./lead-flow";
 import { NextUp, ThisWeek, TodayRail } from "./briefing";
 import { tile } from "../../components/bento";
+import { ClientPhoto } from "../../components/client-photo";
 import { EditTask } from "../../components/edit-task";
+import { NAV } from "../../shell/nav";
 
 /** Sparkline that ends at the live value. */
 const trend = (v: number, shape: number[]) => [...shape.map((k) => k * v), v];
@@ -209,9 +211,14 @@ function ManagerWork() {
 
 /* ---------------------------------------------------------------- */
 
+const MENU = NAV.flatMap((s) => s.items);
+
+/** A tile's heading, with the icon and colour its screen has in the menu. */
 function SectionHead({ title, meta, to, linkLabel }: { title: string; meta?: React.ReactNode; to?: string; linkLabel?: string }) {
+  const screen = MENU.find((i) => i.to === to);
   return (
     <header className="mb-3 flex items-center gap-3">
+      {screen && <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-control" style={{ color: screen.hue, background: `color-mix(in srgb, ${screen.hue} 14%, transparent)` }}><screen.icon size={15} strokeWidth={1.75} /></span>}
       <h2 className="t-eyebrow m-0 text-ink-2">{title}</h2>
       {meta && <span className="t-meta text-ink-3">{meta}</span>}
       {to && (
@@ -315,7 +322,7 @@ function ClosingThisMonth() {
                     <div className="font-medium">{companies.find((c) => c.id === d.companyId)?.name}</div>
                     <div className="fs-11.5 text-ink-3">{d.title}</div>
                   </TD>
-                  <TD className="hidden md:table-cell"><DealStage deal={d} /></TD>
+                  <TD className="hidden md:table-cell"><DealStage deal={d} colored /></TD>
                   <TD align="right"><MoneyText paise={d.valuePaise} /></TD>
                   <TD numeric className={overdue ? "text-risk" : "text-ink-2"}>{fmtDay(d.closeAt)}</TD>
                   <TD className="hidden sm:table-cell">{owner && <Avatar name={owner.name} me={owner.id === ME_ID} />}</TD>
@@ -361,6 +368,7 @@ function LeadFollowUps() {
                 return (
                   <li key={d.id}>
                     <button onClick={() => useUi.getState().openDeal(d.id)} className="flex w-full items-center gap-2.5 border-b border-line py-2 text-left hover:bg-hover">
+                      <ClientPhoto company={companies.find((c) => c.id === d.companyId)} size="sm" />
                       <span className="min-w-0 flex-1 leading-tight">
                         <span className="t-dense block truncate font-medium">{companies.find((c) => c.id === d.companyId)?.name ?? d.title}</span>
                         <span className="block truncate fs-11.5 text-ink-3">{d.title}{g.key !== "today" ? ` · ${fmtDay(d.nextFollowUpAt!)}` : ""}</span>
@@ -400,6 +408,7 @@ function FollowUps() {
           return (
             <li key={t.id} className="flex min-h-11 items-center gap-3 border-b border-line py-2">
               <Checkbox checked={t.done} label={t.title} disabled={!runsTasks && t.assigneeId !== ME_ID} onCheckedChange={() => toggle(t.id)} />
+              <ClientPhoto company={companies.find((c) => c.id === t.companyId)} size="sm" />
               <div className="min-w-0 flex-1 leading-tight">
                 <StrikeText done={t.done} className="t-dense">{t.title}</StrikeText>
                 <div className="fs-11.5 text-ink-3">{companies.find((c) => c.id === t.companyId)?.name ?? "Internal"}</div>

@@ -4,15 +4,18 @@
  * Particles drift along ribbons (count ∝ volume, opacity sin πt). Live arrivals fire
  * three larger particles into New. Reduced motion: static ribbons, hover still works.
  */
-import { CHANNEL_LABEL, CHANNEL_MONOGRAM, CHANNELS, STAGE_LABEL, type Channel, type Stage } from "@pinnacle/shared";
+import { CHANNEL_LABEL, CHANNEL_MONOGRAM, CHANNELS, STAGE_LABEL, STAGES, type Channel, type Stage } from "@pinnacle/shared";
 import { cn, Segmented } from "@pinnacle/ui";
 import { sankey, type SankeyLink, type SankeyNode } from "d3-sankey";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCrm } from "../../data/store";
 import type { Lead } from "../../data/types";
+import { stageHue } from "../../lib/colors";
 
 const STAGE_ORDER: Stage[] = ["new", "qualified", "proposal", "negotiation", "won", "lost"];
+/** An open stage's colour, as in the pipeline; Confirmed and Lost keep their own. */
+const hueOf = (node: string) => (node.startsWith("s:") && node !== "s:won" && node !== "s:lost" ? stageHue((STAGES as readonly string[]).indexOf(node.slice(2))) : undefined);
 type NodeX = { id: string; kind: "channel" | "stage"; label: string; short: string; order: number };
 type LinkX = { key: string; source: string; target: string; value: number };
 type Laid = {
@@ -212,13 +215,15 @@ export function LeadFlow() {
             : withAlpha(c.ink, 0.04)
           : won
             ? withAlpha(c.ok, 0.22)
-            : withAlpha(c.ink, 0.12);
+            : hueOf(l.target)
+              ? withAlpha(hueOf(l.target)!, 0.2)
+              : withAlpha(c.ink, 0.12);
         ctx.stroke();
       }
       // nodes
       for (const [id, n] of L.nodes) {
         const lit = !h || h === id || [...L.links.values()].some((l) => (l.source === h && l.target === id) || (l.target === h && l.source === id));
-        ctx.fillStyle = id === "s:won" ? c.ok : id === "s:lost" ? withAlpha(c.ink3, 0.6) : lit && h ? c.signal : c.ink;
+        ctx.fillStyle = id === "s:won" ? c.ok : id === "s:lost" ? withAlpha(c.ink3, 0.6) : lit && h ? c.signal : (hueOf(id) ?? c.ink);
         ctx.globalAlpha = lit ? 1 : 0.25;
         ctx.fillRect(n.x0, n.y0, n.x1 - n.x0, Math.max(1, n.y1 - n.y0));
         ctx.globalAlpha = 1;
@@ -374,7 +379,6 @@ export function LeadFlow() {
 function StackedBars({ graph, hover, setHover }: { graph: ReturnType<typeof buildGraph>; hover: string | null; setHover: (s: string | null) => void }) {
   const rows = graph.nodes.filter((n) => n.kind === "channel");
   const max = Math.max(...rows.map((r) => graph.links.filter((l) => l.source === r.id).reduce((a, l) => a + l.value, 0)), 1);
-  const tone: Record<Stage, string> = { new: "bg-signal", qualified: "bg-ink/70", proposal: "bg-ink/50", negotiation: "bg-ink/35", won: "bg-ok", lost: "bg-line-2" };
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {rows.map((r) => {
@@ -387,7 +391,7 @@ function StackedBars({ graph, hover, setHover }: { graph: ReturnType<typeof buil
               <span className="flex h-3 overflow-hidden rounded-[2px]" style={{ width: `${(total / max) * 100}%` }}>
                 {STAGE_ORDER.map((s) => {
                   const v = ls.find((l) => l.target === `s:${s}`)?.value ?? 0;
-                  return v ? <span key={s} className={tone[s]} style={{ width: `${(v / total) * 100}%` }} /> : null;
+                  return v ? <span key={s} className={s === "won" ? "bg-ok" : "bg-line-2"} style={{ width: `${(v / total) * 100}%`, background: hueOf(`s:${s}`) }} /> : null;
                 })}
               </span>
               <span className="font-mono fs-10.5 text-ink-3">{total}</span>

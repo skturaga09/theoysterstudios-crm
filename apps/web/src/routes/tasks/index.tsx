@@ -12,6 +12,7 @@ import { ME_ID } from "../../data/seed";
 import { assignable, useAccess, useCrm, useMe } from "../../data/store";
 import type { Task } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
+import { DUE_TINT, PRIORITY_TINT, TASK_STATUS_TINT, TINTED_SELECT } from "../../lib/colors";
 import { useCreateAction, usePref } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
 import { Link } from "react-router";
@@ -39,6 +40,9 @@ function useClientOf() {
   const s = useCrm();
   return (t: Task) => t.companyId ?? s.projects.find((p) => p.id === t.projectId)?.companyId ?? s.deals.find((d) => d.id === t.dealId)?.companyId;
 }
+
+const GROUP_TINT: Record<string, string> = { ...TASK_STATUS_TINT, ...PRIORITY_TINT, ...DUE_TINT };
+const chip = "inline-flex h-5 items-center rounded-chip px-2 fs-11.5 font-medium whitespace-nowrap";
 
 type ClientGroup = { id: string; name: string; business?: string; open: Task[]; doneTasks: Task[]; done: number; overdue: number };
 
@@ -169,8 +173,8 @@ export function TasksRoute() {
           {sections.map((g) =>
             g.items.length ? (
               <section key={g.id}>
-                <h2 className={cn("t-eyebrow m-0 mb-2 flex items-center gap-2", g.id === "overdue" || g.id === "urgent" ? "text-risk" : "text-ink-2")}>
-                  {g.label} <span className="font-mono text-ink-3">{g.items.length}</span>
+                <h2 className="m-0 mb-2 flex items-center gap-2">
+                  <span className={cn(chip, GROUP_TINT[g.id])}>{g.label}</span> <span className="font-mono fs-11 font-normal text-ink-3">{g.items.length}</span>
                 </h2>
                 <ColumnHeads />
                 <ul className="m-0 list-none border-t border-line p-0">
@@ -187,8 +191,8 @@ export function TasksRoute() {
           <div className="flex min-w-max items-start gap-3">
             {sections.map((g) => (
               <section key={g.id} className="w-[280px] rounded-panel bg-sunken p-2">
-                <h2 className={cn("m-0 flex items-center gap-2 px-1.5 pt-1 pb-2.5 fs-12.5 font-medium", (g.id === "overdue" || g.id === "urgent") && "text-risk")}>
-                  {g.label} <span className="font-mono fs-11 font-normal text-ink-3">{g.items.length}</span>
+                <h2 className="m-0 flex items-center gap-2 px-1.5 pt-1 pb-2.5">
+                  <span className={cn(chip, GROUP_TINT[g.id])}>{g.label}</span> <span className="font-mono fs-11 font-normal text-ink-3">{g.items.length}</span>
                 </h2>
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   <AnimatePresence initial={false}>{g.items.map((t) => <TaskCard key={t.id} t={t} />)}</AnimatePresence>
@@ -265,15 +269,13 @@ function ColumnHeads() {
       <span className="w-5" />
       <span className={cn("flex-1", head)}>Task</span>
       <span className="w-[8em]"><span className={head}>Priority</span></span>
-      <span className="w-[9em]"><span className={head}>Status</span></span>
+      <span className="w-[9.5em]"><span className={head}>Status</span></span>
       <span className="w-[10.5em]"><span className={head}>Due</span></span>
       <span className="w-[10.5em]"><span className={head}>Assigned to</span></span>
       <span className="w-7" />
     </div>
   );
 }
-
-const PRIORITY_TEXT = { urgent: "text-risk", high: "text-warn", normal: "text-ink-2", low: "text-ink-3" } as const;
 
 function TaskRow({ t }: { t: Task }) {
   const { toggle, finishing, done, company, deal, project } = useTaskBits(t);
@@ -295,7 +297,9 @@ function TaskRow({ t }: { t: Task }) {
       className={cn("flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 overflow-hidden border-b border-line px-1 py-2 transition-colors duration-300", finishing && "bg-ok-wash")}
     >
       <Checkbox checked={done} label={t.title} disabled={!canEdit} onCheckedChange={toggle} />
-      <div className="min-w-0 flex-1 basis-[220px] leading-tight">
+      <div className="flex min-w-0 flex-1 basis-[220px] items-center gap-2.5 leading-tight">
+        {company ? <ClientPhoto company={company} size="sm" /> : <span aria-hidden className="size-6 shrink-0 rounded-full bg-sunken" />}
+        <div className="min-w-0 flex-1">
         <StrikeText done={done} className="t-dense">{t.title}</StrikeText>
         <div className="fs-11.5 text-ink-3">
           {project ? (
@@ -307,11 +311,12 @@ function TaskRow({ t }: { t: Task }) {
           )}
           {t.done && <> · <DoneBy t={t} short /></>}
         </div>
+        </div>
       </div>
-      <Select aria-label={`Priority of ${t.title}`} disabled={!canEdit} value={t.priority ?? "normal"} onChange={(e) => upd({ priority: e.target.value as Priority })} className={cn("w-[8em]", small, PRIORITY_TEXT[t.priority ?? "normal"])}>
+      <Select aria-label={`Priority of ${t.title}`} disabled={!canEdit} value={t.priority ?? "normal"} onChange={(e) => upd({ priority: e.target.value as Priority })} className={cn("w-[8em]", small, TINTED_SELECT, PRIORITY_TINT[t.priority ?? "normal"])}>
         {[...PRIORITIES].reverse().map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
       </Select>
-      <Select aria-label={`Status of ${t.title}`} disabled={!canEdit} value={statusOf(t)} onChange={(e) => upd({ status: e.target.value as TaskStatus, done: e.target.value === "done" })} className={cn("w-[9em]", small)}>
+      <Select aria-label={`Status of ${t.title}`} disabled={!canEdit} value={statusOf(t)} onChange={(e) => upd({ status: e.target.value as TaskStatus, done: e.target.value === "done" })} className={cn("w-[9.5em]", small, TINTED_SELECT, TASK_STATUS_TINT[statusOf(t)])}>
         {TASK_STATUSES.map((x) => <option key={x} value={x}>{TASK_STATUS_LABEL[x]}</option>)}
       </Select>
       {t.done ? (
@@ -377,11 +382,14 @@ function TaskCard({ t }: { t: Task }) {
         <Checkbox checked={done} label={t.title} disabled={!canEdit} onCheckedChange={toggle} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <StrikeText done={done} className="t-dense">{t.title}</StrikeText>
-          <div className="mt-0.5 fs-11.5 text-ink-3">{company?.name ?? "Internal"}</div>
+          <div className="mt-1 flex items-center gap-1.5 fs-11.5 text-ink-3"><ClientPhoto company={company} size="sm" /> {company?.name ?? "Internal"}</div>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5">
         {t.done ? <DoneBy t={t} short /> : <Pill tone={g === "overdue" ? "risk" : g === "today" ? "warn" : "mute"}>{dueLabel(t)}</Pill>}
+        {!t.done && statusOf(t) !== "todo" && <span className={cn(chip, TASK_STATUS_TINT[statusOf(t)])}>{TASK_STATUS_LABEL[statusOf(t)]}</span>}
+        {t.priority && t.priority !== "normal" && <span className={cn(chip, PRIORITY_TINT[t.priority])}>{PRIORITY_LABEL[t.priority]}</span>}
+        <span aria-hidden className="basis-full" />
         {canAssign && !t.done ? (
           <Select aria-label={`Who does ${t.title}`} value={t.assigneeId} onChange={(e) => useCrm.getState().updateTask(t.id, { assigneeId: e.target.value })} className="ml-auto h-7 w-auto min-w-[9em] max-w-full fs-12">
             {assignable(members, t.assigneeId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
