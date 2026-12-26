@@ -9,7 +9,8 @@ import { PreviewLink } from "../../components/task-links";
 import { addContent, refreshContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
 import { useAccess, useCrm, useIsEditor } from "../../data/store";
 import { useCreateAction } from "../../lib/hooks";
-import { FullText, noTipOnFocus, STATUS_STYLE } from "../marketing/content";
+import { FullText, noTipOnFocus } from "../marketing/columns";
+import { STATUS_STYLE } from "../marketing/content";
 import { confirmChange } from "../../lib/confirm-change";
 
 type LinkKey = "rawUrl" | "scriptUrl" | "referenceUrl" | "driveUrl";

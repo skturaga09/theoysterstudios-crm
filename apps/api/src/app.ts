@@ -47,6 +47,7 @@ import {
   SalarySchema,
   StaffDetailsSchema,
   StaffFileSchema,
+  ContentFileSchema,
   UpdateExpenseSchema,
   CreateProjectSchema,
   UpdateProjectSchema,
@@ -884,9 +885,11 @@ export function buildApp({
     },
   });
   /* ---------- Content calendar (marketing clients): one record per post, shared by the table, calendar and kanban ---------- */
-  records("content", CreateContentSchema, UpdateContentSchema, () => ({ createdAt: now() }), {
+  const content = records("content", CreateContentSchema, UpdateContentSchema, () => ({ createdAt: now() }), {
     area: "projects",
     check: async (next, existing, req) => {
+      // Column by column, so two people filling in different columns of one post don't undo each other.
+      if (existing && next.extra) next.extra = Object.fromEntries(Object.entries({ ...(existing.extra as object), ...next.extra }).filter(([, v]) => v));
       if (next.editorId && next.editorId !== existing?.editorId) {
         if (!(await members.findOne({ _id: next.editorId as string, role: "editor", status: { $ne: "removed" } }))) return "Choose someone with the Editor role";
         Object.assign(next, { assignedAt: istDay(now()), assignedBy: req.member._id });
@@ -910,6 +913,7 @@ export function buildApp({
       if (c.status === "correction") await say([c.editorId], "approval", "asked for a correction");
       if (c.status === "ready") await say([c.editorId], "approval", "approved your video");
     },
+    afterDelete: async (c) => void (await deleteStaffFiles(db, { staffId: `content:${c._id}` })),
     // Marketers and crew see and update the content of the clients they work on; they can't delete it.
     // Editors see only the videos given to them, and change only where each one stands and its output link.
     scope: async (req) => {
@@ -1745,6 +1749,31 @@ export function buildApp({
   app.delete<{ Params: { file: string } }>("/staff/files/:file", { preHandler: mayChange("finance", false) }, async (req, reply) =>
     (await deleteStaffFiles(db, { _id: req.params.file })) ? reply.code(204).send() : reply.code(404).send({ error: "Not found" }),
   );
+
+  /* ---------- Files on content posts ("Files & media" columns): for whoever sees that post, stored like staff documents ---------- */
+  type PostFile = { id: string; file: string };
+  const seesPost = async (req: FastifyRequest<{ Params: { id: string } }>) => !!(await db.collection<Doc>("content").findOne({ $and: [{ _id: req.params.id }, await content.visible(req)] }, { projection: { _id: 1 } }));
+  app.post<{ Params: { id: string } }>("/content/:id/files", { preHandler: mayChange("projects"), bodyLimit: 8_000_000 }, async (req, reply) => {
+    const { kind, name, data } = ContentFileSchema.parse(req.body);
+    if (!(await seesPost(req))) return reply.code(404).send({ error: "Not found" });
+    try {
+      return reply.code(201).send(fileOut(await saveStaffFile(db, { staffId: `content:${req.params.id}`, kind, name, uploadedBy: req.member._id }, Buffer.from(data, "base64"))));
+    } catch (e) {
+      return reply.code(422).send({ error: (e as Error).message });
+    }
+  });
+  // Looked up by post and file together: a staff document's id never opens here.
+  app.get<{ Params: PostFile }>("/content/:id/files/:file", async (req, reply) => {
+    const file = (await seesPost(req)) && (await staffFiles.findOne({ _id: req.params.file, staffId: `content:${req.params.id}` }));
+    if (!file) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", file.type).header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").header("content-disposition", "inline").send(await readStaffFile(db, file));
+  });
+  app.delete<{ Params: PostFile }>("/content/:id/files/:file", { preHandler: mayChange("projects") }, async (req, reply) => {
+    const file = (await seesPost(req)) && (await staffFiles.findOne({ _id: req.params.file, staffId: `content:${req.params.id}` }));
+    if (!file) return reply.code(404).send({ error: "Not found" });
+    await deleteStaffFiles(db, { _id: file._id });
+    return reply.code(204).send();
+  });
 
   /* ---------- Import (admins): CSV rows already mapped to field names ---------- */
   type Skipped = { row: number; reason: string };

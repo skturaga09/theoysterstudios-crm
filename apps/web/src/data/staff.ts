@@ -48,12 +48,7 @@ export function useStaff(ref: StaffRef) {
     if (file.size > 5_000_000) return void toast("That file is over 5 MB — scan it at a lower resolution or upload a PDF");
     if (IS_DEMO) return void toast("Uploads work once you're signed in");
     try {
-      const data = await new Promise<string>((ok, fail) => {
-        const r = new FileReader();
-        r.onload = () => ok(String(r.result).split(",")[1] ?? "");
-        r.onerror = () => fail(r.error);
-        r.readAsDataURL(file);
-      });
+      const data = await base64(file);
       const saved = await api<StaffDoc>(`${path(ref)}/files`, { method: "POST", body: { kind, name: file.name.slice(0, 120), data } });
       setFiles((xs) => [saved, ...xs]);
       toast(`${kind} uploaded`);
@@ -75,10 +70,21 @@ export function useStaff(ref: StaffRef) {
   return { details, files, error, save, upload, remove };
 }
 
+/** A chosen file, as the API takes it. */
+export const base64 = (file: File) =>
+  new Promise<string>((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(file);
+  });
+
 /** The document's bytes as a short-lived address for the in-CRM viewer (the API needs the sign-in token, so no plain link). */
-export async function fileUrl(doc: StaffDoc) {
+export const fileUrl = async (doc: StaffDoc) => (await openFile(`/staff/files/${doc.id}`)).url;
+export async function openFile(path: string) {
   const token = await auth.currentUser?.getIdToken();
-  const res = await fetch(`/api/staff/files/${doc.id}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`/api${path}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   if (!res.ok) throw new Error(`Couldn't open it (${res.status})`);
-  return URL.createObjectURL(await res.blob());
+  const blob = await res.blob();
+  return { url: URL.createObjectURL(blob), type: blob.type };
 }

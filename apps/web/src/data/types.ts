@@ -40,7 +40,7 @@ export type Company = {
   accountStatus?: AccountStatus;
   brandAssetsUrl?: string;
   subscription?: { plan: "monthly" | "quarterly"; services: string[]; startDate?: string; renewalDate?: string; retainerPaise?: number; paymentStatus: PaymentStatus; autoInvoice?: boolean };
-  contentColumns?: { id: string; label: string; type?: ColumnType }[];
+  contentColumns?: { id: string; label: string; type?: ColumnType; options?: string[] }[];
   contentOrder?: string[];
 };
 

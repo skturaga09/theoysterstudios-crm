@@ -1,3 +1,4 @@
+import { saveStaffFile } from "./staff";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -766,11 +767,36 @@ describe("api", () => {
     expect((await call("PATCH", `/content/${c.id}`, { month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } }, "ok:am1@gmail.com")).json()).toMatchObject({ month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } });
     expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-hook", label: "Hook" }, { id: "col-due", label: "Due", type: "date" }], contentOrder: ["title", "col-hook", "status"] }, "ok:am1@gmail.com")).json()).toMatchObject({ contentColumns: [{ id: "col-hook", label: "Hook" }, { id: "col-due", label: "Due", type: "date" }] });
     expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-x", label: "X", type: "colour" }] })).statusCode).toBe(400);
+    // Every column type is accepted, with its options; a comma would split a multi-select.
+    const platforms = { id: "col-plat", label: "Platform", type: "multi", options: ["Instagram", "YouTube"] };
+    expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [platforms, { id: "col-file", label: "Files", type: "files" }] }, "ok:am1@gmail.com")).json().contentColumns[0]).toEqual(platforms);
+    expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ ...platforms, options: ["A, B"] }] })).statusCode).toBe(400);
+    // Columns change one by one: another column's value stays, and "" clears only its own.
+    const extraOf = async (extra: object) => (await call("PATCH", `/content/${c.id}`, { extra }, "ok:am1@gmail.com")).json().extra;
+    expect(await extraOf({ "col-plat": "Instagram, YouTube" })).toEqual({ "col-hook": "Myth vs fact", "col-plat": "Instagram, YouTube" });
+    expect(await extraOf({ "col-hook": "" })).toEqual({ "col-plat": "Instagram, YouTube" });
+    // Files: only for people who see the post, only through that post, and gone with it.
+    const pdf = { kind: "col-file", name: "brief.pdf", data: Buffer.from("%PDF-1.4 brief").toString("base64") };
+    const up = await call("POST", `/content/${c.id}/files`, pdf, "ok:am1@gmail.com");
+    expect(up.statusCode).toBe(201);
+    const at = `/content/${c.id}/files/${up.json().id}`;
+    expect((await call("GET", at, undefined, "ok:am1@gmail.com")).body).toBe("%PDF-1.4 brief");
+    expect((await call("POST", `/content/${c.id}/files`, { ...pdf, data: Buffer.from("<script>").toString("base64") })).statusCode).toBe(422);
+    expect((await call("GET", `/content/other/files/${up.json().id}`)).statusCode).toBe(404);
+    const kyc = (await saveStaffFile(deps.db, { staffId: "member:sr", kind: "PAN card", name: "pan.pdf", uploadedBy: "sr" }, Buffer.from("%PDF-1.4 pan")))._id;
+    expect((await call("GET", `/content/${c.id}/files/${kyc}`)).statusCode).toBe(404); // someone's ID never opens this way
+    expect((await call("DELETE", `/content/${c.id}/files/${kyc}`)).statusCode).toBe(404);
+    for (const role of ["marketer", "editor"]) {
+      await call("POST", "/members", { email: `files-${role}@gmail.com`, role });
+      expect((await call("GET", at, undefined, `ok:files-${role}@gmail.com`)).statusCode).toBeGreaterThanOrEqual(403); // not a client or video of theirs
+      expect((await call("DELETE", at, undefined, `ok:files-${role}@gmail.com`)).statusCode).toBeGreaterThanOrEqual(403);
+    }
     expect((await call("GET", `/content?companyId=${co.id}`)).json()[0].publishDate).toBeUndefined();
     expect((await call("POST", "/content", { companyId: co.id, title: "x", status: "Trail" })).statusCode).toBe(400);
     expect((await call("POST", "/content", { companyId: "nope", title: "x" })).statusCode).toBe(422);
     expect((await call("POST", "/content", { companyId: co.id, title: "x" }, "ok:sales9@gmail.com")).statusCode).toBe(403);
     expect((await call("DELETE", `/content/${c.id}`, undefined, "ok:am1@gmail.com")).statusCode).toBe(204);
+    expect(await deps.db.collection("staffFiles").countDocuments({ staffId: `content:${c.id}` })).toBe(0);
     // A lead keeps the date its enquiry actually came in.
     const d = (await call("POST", "/deals", { title: "Retainer", companyId: co.id, valuePaise: 1, closeAt: "2026-12-01T00:00:00+05:30", ownerId: "sr", channel: "web", business: "marketing", createdAt: "2026-11-01T10:00:00+05:30" })).json();
     expect(d.createdAt).toBe("2026-11-01T10:00:00+05:30");

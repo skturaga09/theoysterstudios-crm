@@ -89,7 +89,7 @@ export const CreateCompanySchema = z.object({
     })
     .optional(),
   /** The content table's own columns for this client, and the order of every column (built-in keys and ids). */
-  contentColumns: z.array(z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1, "Name the column").max(40), type: z.enum(COLUMN_TYPES).optional() })).max(15).optional(),
+  contentColumns: z.array(z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1, "Name the column").max(40), type: z.enum(COLUMN_TYPES).optional(), /** Select, multi-select and status: what can be chosen. No commas: a multi-select is stored joined with them. */ options: z.array(z.string().trim().min(1).max(40).regex(/^[^,]+$/, "Options can't contain commas")).max(30).optional() })).max(15).optional(),
   contentOrder: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
 });
 export const UpdateCompanySchema = patchOf(CreateCompanySchema);
@@ -124,8 +124,8 @@ export const CreateContentSchema = z.object({
   position: z.number().optional(),
   /** The month whose plan it belongs to ("2026-11"); follows the publish date when there is one. */
   month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
-  /** Values of the client's own content columns, by column id. */
-  extra: z.record(z.string().max(40), z.string().trim().max(500)).refine((o) => Object.keys(o).length <= 15, "Too many columns").optional(),
+  /** Values of the client's own content columns, by column id. On a change, only the ones sent change; "" clears one. */
+  extra: z.record(z.string().max(40), z.string().trim().max(2000)).refine((o) => Object.keys(o).length <= 15, "Too many columns").optional(),
 });
 export const UpdateContentSchema = patchOf(CreateContentSchema.omit({ companyId: true }));
 
@@ -520,6 +520,9 @@ export const StaffFileSchema = z.object({
   /** The file, base64 (PDF, JPEG, PNG or WebP, up to 5 MB). */
   data: z.string().min(1).max(7_000_000),
 });
+
+/** A file for a "Files & media" column of a content post; the same kinds and size as staff documents. */
+export const ContentFileSchema = StaffFileSchema.extend({ kind: z.string().trim().min(1).max(40) });
 
 /** A team member's monthly salary (owners and Finance only). */
 export const SalarySchema = z.object({ monthlyPaise: z.number().int().nonnegative() });

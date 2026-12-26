@@ -28,7 +28,8 @@ export function MenuItem({
   tone,
 }: {
   children: ReactNode;
-  onSelect?: () => void;
+  /** `preventDefault` keeps the menu open (e.g. to tick several). */
+  onSelect?: (e: Event) => void;
   checked?: boolean;
   hint?: string;
   tone?: "risk";
@@ -36,6 +37,7 @@ export function MenuItem({
   return (
     <M.Item
       onSelect={onSelect}
+      {...(checked !== undefined && { role: "menuitemcheckbox", "aria-checked": checked })}
       className={cn(
         "flex h-8 cursor-pointer items-center gap-2 rounded-control px-2 t-dense outline-none select-none",
         "data-[highlighted]:bg-hover",

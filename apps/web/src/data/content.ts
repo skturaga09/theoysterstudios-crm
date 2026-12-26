@@ -96,7 +96,9 @@ export async function updateContent(id: string, patch: Partial<Omit<ContentItem,
   const was = useContent.getState().items.find((x) => x.id === id);
   if (!asked && !(await confirmChange(was?.title ?? "this post", changesBetween(was, patch)))) return false;
   const prev = useContent.getState().items;
-  useContent.setState({ items: prev.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  // The client's own columns change one by one, as in the API; "" clears one.
+  const merged = (x: ContentItem) => patch.extra && { extra: Object.fromEntries(Object.entries({ ...x.extra, ...patch.extra }).filter(([, v]) => v)) };
+  useContent.setState({ items: prev.map((x) => (x.id === id ? { ...x, ...patch, ...merged(x) } : x)) });
   if (IS_DEMO || id.startsWith("tmp-")) return true;
   // Dates and the link clear with null; text fields clear to "".
   const nullable = new Set(["shootDate", "publishDate", "driveUrl", "editorId", "deadline", "rawUrl", "scriptUrl", "referenceUrl", "postNo"]);
