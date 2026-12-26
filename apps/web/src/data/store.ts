@@ -433,8 +433,8 @@ const raw = create<CrmState>((set, get) => ({
     const was = prev.find((t) => t.id === id);
     const local = changes.done === true && !was?.done ? { doneAt: now(), doneBy: ME_ID } : changes.done === false ? { doneAt: undefined, doneBy: undefined } : {};
     set({ tasks: prev.map((t) => (t.id === id ? { ...t, ...changes, ...local } : t)) });
-    // `doneAt: undefined` means "clear it", which JSON can only say as null.
-    const body = "doneAt" in changes ? { ...changes, doneAt: changes.doneAt ?? null } : changes;
+    // `undefined` means "clear it", which JSON can only say as null.
+    const body = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v ?? null]));
     save(patch(`/tasks/${id}`, body), () => set({ tasks: prev }));
     return true;
   },

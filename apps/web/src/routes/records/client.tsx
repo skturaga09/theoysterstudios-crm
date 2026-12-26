@@ -20,6 +20,7 @@ import { api } from "../../lib/api";
 import { useUi } from "../../lib/ui-store";
 import { ProjectList } from "../projects/index";
 import { ClientDetails } from "./companies";
+import { EditTask } from "../../components/edit-task";
 
 /**
  * One client, everything connected: their details and contacts, what they've bought, money in and out,
@@ -168,6 +169,7 @@ export function ClientRoute() {
                       <span className="t-dense min-w-0 flex-1 truncate">{t.title}</span>
                       <span className={`font-mono fs-11.5 ${+new Date(t.dueAt) < Date.now() ? "text-risk" : "text-ink-3"}`}>{fmtDay(t.dueAt)}</span>
                       {who && <Avatar name={who.name} me={who.id === ME_ID} size="sm" />}
+                      <EditTask t={t} />
                     </li>
                   );
                 })}

@@ -1,5 +1,5 @@
-import { parseRupees, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn } from "@pinnacle/shared";
-import { cn, Segmented, Button, Input, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
+import { APPROVAL_LABEL, APPROVALS, istDay, PRIORITIES, PRIORITY_LABEL, TASK_STATUS_LABEL, TASK_STATUSES, type Approval, type Priority, type TaskStatus, parseRupees, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn } from "@pinnacle/shared";
+import { Checkbox, cn, Segmented, Button, Input, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -7,10 +7,11 @@ import { Link } from "react-router";
 import { ME_ID } from "../data/seed";
 import { AmountInput } from "./amount-input";
 import { assignable, leadOwners, defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign, useMe } from "../data/store";
-import type { Company, Contact, Deal, Invoice } from "../data/types";
+import type { Company, Contact, Deal, Invoice, Task } from "../data/types";
 import { api, save } from "../lib/api";
 import { useUi } from "../lib/ui-store";
 import { runFor } from "../data/pipeline";
+import { dueClock } from "./edit-task";
 import { changesBetween, confirmChange } from "../lib/confirm-change";
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
@@ -188,7 +189,7 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
         if (!title.trim()) return;
         const d = s.deals.find((x) => x.id === deal);
         const view = useCrm.getState().businessView;
-        s.addTask({ title: title.trim(), dueAt: new Date(`${due}T${time}:00`).toISOString(), assigneeId: assignee, dealId: d?.id, companyId: projects === "own" ? undefined : d?.companyId, business: d?.business ?? (view === "all" ? undefined : view) });
+        s.addTask({ title: title.trim(), dueAt: `${due}T${time}:00+05:30`, assigneeId: assignee, dealId: d?.id, companyId: projects === "own" ? undefined : d?.companyId, business: d?.business ?? (view === "all" ? undefined : view) });
         toast("Task added");
         onDone();
       }}
@@ -214,6 +215,96 @@ function NewTaskForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
   );
 }
 
+/** Everything about a task, changed together with one warning. Its project stays: a checklist task belongs to it. */
+function EditTaskForm({ id, onDone }: { id: string; onDone: () => void }) {
+  const s = useCrm();
+  const t = s.tasks.find((x) => x.id === id);
+  const canAssign = useAccess("projects") === "edit"; // also who may move a task to another client
+  const project = s.projects.find((p) => p.id === t?.projectId);
+  const client = t?.companyId ?? project?.companyId ?? s.deals.find((d) => d.id === t?.dealId)?.companyId ?? "";
+  const [f, setF] = useState(() => t && {
+    title: t.title, due: istDay(t.dueAt), time: dueClock(t), start: t.startAt ? istDay(t.startAt) : "", assigneeId: t.assigneeId, companyId: client,
+    status: t.done ? ("done" as const) : (t.status ?? "todo"), priority: t.priority ?? "normal", approval: t.approval ?? "none", remind: !!t.remind,
+  });
+  if (!t || !f) return <p className="t-body m-0 text-ink-2">This task has been deleted.</p>;
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  return (
+    <form
+      id="composer-form"
+      className="flex flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!f.title.trim()) return toast("Give the task a name");
+        if (!f.due || !f.time) return toast("Choose when it's due");
+        // Only what really changed: people editing their own task may not send the rest.
+        const patch: Partial<Task> = {
+          ...(f.title.trim() !== t.title && { title: f.title.trim() }),
+          ...((f.due !== istDay(t.dueAt) || f.time !== dueClock(t)) && { dueAt: `${f.due}T${f.time}:00+05:30` }),
+          ...(f.start !== (t.startAt ? istDay(t.startAt) : "") && { startAt: f.start ? `${f.start}T09:00:00+05:30` : undefined }),
+          ...(f.assigneeId !== t.assigneeId && { assigneeId: f.assigneeId }),
+          ...(f.status !== (t.done ? "done" : (t.status ?? "todo")) && { status: f.status, done: f.status === "done" }),
+          ...(f.priority !== (t.priority ?? "normal") && { priority: f.priority }),
+          ...(f.approval !== (t.approval ?? "none") && { approval: f.approval }),
+          ...(f.remind !== !!t.remind && { remind: f.remind }),
+          // Another client: the old client's lead no longer applies.
+          ...(f.companyId !== client && { companyId: f.companyId || undefined, ...(t.dealId && { dealId: undefined }), business: s.companies.find((c) => c.id === f.companyId)?.business }),
+        };
+        if (!Object.keys(patch).length) return onDone();
+        const before = { ...t, companyId: client, status: t.done ? "done" : (t.status ?? "todo"), priority: t.priority ?? "normal", approval: t.approval ?? "none", remind: !!t.remind };
+        if (!(await confirmChange(t.title, changesBetween(before, patch)))) return;
+        void useCrm.getState().updateTask(t.id, patch, true);
+        toast("Task updated");
+        onDone();
+      }}
+    >
+      <Field label="Task">
+        <Input autoFocus value={f.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Due">
+          <Input type="date" value={f.due} onChange={(e) => set({ due: e.target.value })} className="font-mono" />
+        </Field>
+        <Field label="Time (IST)">
+          <Input type="time" value={f.time} onChange={(e) => set({ time: e.target.value })} className="font-mono" />
+        </Field>
+        <Field label="Assigned to">
+          <Select value={f.assigneeId} onChange={(e) => set({ assigneeId: e.target.value })} disabled={!canAssign} title={canAssign ? undefined : "Only admins and project managers give tasks to someone else"}>
+            {assignable(s.members, f.assigneeId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="Status">
+          <Select value={f.status} onChange={(e) => set({ status: e.target.value as TaskStatus })}>
+            {TASK_STATUSES.map((x) => <option key={x} value={x}>{TASK_STATUS_LABEL[x]}</option>)}
+          </Select>
+        </Field>
+        <Field label="Priority">
+          <Select value={f.priority} onChange={(e) => set({ priority: e.target.value as Priority })}>
+            {PRIORITIES.map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
+          </Select>
+        </Field>
+        <Field label="Client approval">
+          <Select value={f.approval} onChange={(e) => set({ approval: e.target.value as Approval })}>
+            {APPROVALS.map((x) => <option key={x} value={x}>{APPROVAL_LABEL[x]}</option>)}
+          </Select>
+        </Field>
+        <Field label="Start (optional)">
+          <Input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} className="font-mono" />
+        </Field>
+      </div>
+      <BillToSearch
+        label="Client"
+        value={f.companyId}
+        locked={!!project || !canAssign}
+        onChange={(companyId) => set({ companyId })}
+        hint={project ? `Part of the project “${project.name}”.` : canAssign ? "Optional. × removes it, then search to pick another." : ""}
+      />
+      <label className="flex items-center gap-2.5 t-dense">
+        <Checkbox checked={f.remind} label="Google Calendar reminder" onCheckedChange={(remind) => set({ remind })} /> Google Calendar reminder
+      </label>
+    </form>
+  );
+}
+
 /**
  * "Client" for a new task or a logged call: type part of the client's name, the service or the contact person and pick from the
  * matches (↑ ↓ Enter work), instead of scrolling one long dropdown. Holds the chosen lead's id; × clears it.
@@ -230,7 +321,7 @@ function companyMatches(s: { companies: Company[]; contacts: Contact[] }, words:
 }
 
 /** Pick an existing client by searching (name or contact person); shows the choice with × to change it. */
-function BillToSearch({ value, onChange, hint, locked, autoFocus }: { value: string; onChange: (companyId: string) => void; hint: string; locked?: boolean; autoFocus?: boolean }) {
+function BillToSearch({ label = "Bill to", value, onChange, hint, locked, autoFocus }: { label?: string; value: string; onChange: (companyId: string) => void; hint: string; locked?: boolean; autoFocus?: boolean }) {
   const s = useCrm();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
@@ -240,7 +331,7 @@ function BillToSearch({ value, onChange, hint, locked, autoFocus }: { value: str
   const choose = (id: string) => { onChange(id); setQ(""); setAt(0); };
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor="bill-to" className="fs-12.5 font-medium">Bill to</label>
+      <label htmlFor="bill-to" className="fs-12.5 font-medium">{label}</label>
       {picked ? (
         <div className="flex items-center gap-2 rounded-control bg-sunken px-3 py-2 t-dense">
           <span className="min-w-0 flex-1 truncate font-medium">{picked.name}{picked.city && <span className="font-normal text-ink-3"> · {picked.city}</span>}</span>
@@ -765,19 +856,19 @@ export function Composers() {
     <Sheet
       open={!!c}
       onOpenChange={(o) => !o && close()}
-      title={c ? (c.invoiceId ? "Edit draft invoice" : TITLES[c.kind]) : ""}
+      title={c ? (c.taskId ? "Edit task" : c.invoiceId ? "Edit draft invoice" : TITLES[c.kind]) : ""}
       footer={
         c && !blocked && (
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={close}>Cancel</Button>
-            <Button variant="ink" type="submit" form="composer-form">{c.invoiceId ? "Save draft" : SUBMIT[c.kind]}</Button>
+            <Button variant="ink" type="submit" form="composer-form">{c.taskId ? "Save task" : c.invoiceId ? "Save draft" : SUBMIT[c.kind]}</Button>
           </div>
         )
       }
     >
       {blocked && <p className="t-body m-0 text-ink-2">Your role ({ROLE_LABEL[roleOf(me.role)]}) can look at {c.kind === "invoice" ? "invoices" : "leads and clients"} but not add or change them. Ask an admin if that should change.</p>}
       {blocked ? null : c?.kind === "deal" && <NewDealForm stage={c.stage} business={c.business} onDone={close} />}
-      {!blocked && c?.kind === "task" && <NewTaskForm dealId={c.dealId} onDone={close} />}
+      {!blocked && c?.kind === "task" && (c.taskId ? <EditTaskForm key={c.taskId} id={c.taskId} onDone={close} /> : <NewTaskForm dealId={c.dealId} onDone={close} />)}
       {!blocked && c?.kind === "call" && <LogCallForm dealId={c.dealId} onDone={close} />}
       {!blocked && c?.kind === "invoice" && <NewInvoiceForm key={c.invoiceId ?? "new"} dealId={c.dealId} invoiceId={c.invoiceId} onDone={close} />}
       {!blocked && c?.kind === "company" && <NewCompanyForm onDone={close} />}

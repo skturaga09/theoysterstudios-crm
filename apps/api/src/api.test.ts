@@ -268,6 +268,12 @@ describe("auth", () => {
     // Project manager: runs projects and templates; sees leads but doesn't change them; no invoices.
     expect((await call("PATCH", `/projects/${p.id}`, { status: "delivered" }, as("pm"))).statusCode).toBe(200);
     expect((await call("PATCH", `/tasks/${t.id}`, { assigneeId: seller }, as("pm"))).statusCode).toBe(200);
+    // Every detail of a task can be edited later; null takes it off its client, its start date or its lead.
+    const loose = (await call("POST", "/tasks", { title: "Cal lsheet", dueAt: "2027-01-01T11:00:00+05:30", assigneeId: raj, companyId: p.companyId, startAt: "2026-12-30T09:00:00+05:30" })).json();
+    const edited = (await call("PATCH", `/tasks/${loose.id}`, { title: "Call sheet", dueAt: "2027-01-02T09:30:00+05:30", priority: "high", companyId: null, startAt: null }, as("pm"))).json();
+    expect(edited).toMatchObject({ title: "Call sheet", dueAt: "2027-01-02T09:30:00+05:30", priority: "high" });
+    expect(edited.companyId ?? edited.startAt).toBeUndefined();
+    expect((await call("PATCH", `/tasks/${loose.id}`, { title: "Call sheet v2" }, as("raj"))).statusCode).toBe(200); // his own task
     expect((await call("PUT", "/project-templates", (await call("GET", "/project-templates")).json(), as("pm"))).statusCode).toBe(200);
     expect((await call("GET", "/deals", undefined, as("pm"))).json().length).toBeGreaterThan(0);
     expect((await call("PATCH", `/deals/${d.id}`, { title: "x" }, as("pm"))).statusCode).toBe(403);

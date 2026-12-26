@@ -13,6 +13,7 @@ import type { Company, Task } from "../../data/types";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { confirmChange } from "../../lib/confirm-change";
+import { EditTask } from "../../components/edit-task";
 
 type State = ReturnType<typeof useCrm.getState>;
 
@@ -310,13 +311,14 @@ export function ClientPanel({ company, onClose }: { company?: Company; onClose: 
               const who = s.members.find((m) => m.id === t.assigneeId);
               return (
                 <li key={t.id} className="flex items-center gap-2.5 border-b border-line py-2">
-                  <Checkbox checked={t.done} label={t.title} onCheckedChange={() => useCrm.getState().toggleTask(t.id)} />
+                  <Checkbox checked={t.done} label={t.title} disabled={!runsProjects && t.assigneeId !== ME_ID} onCheckedChange={() => useCrm.getState().toggleTask(t.id)} />
                   <span className="min-w-0 flex-1 leading-tight">
                     <span className="t-dense block truncate">{t.title}</span>
                     {t.approval === "pending" && <span className="fs-11 text-warn">Awaiting client approval</span>}
                   </span>
                   <span className={cn("font-mono fs-11.5", taskGroup(t) === "overdue" ? "text-risk" : "text-ink-3")}>{fmtDay(t.dueAt)}</span>
                   {who && <Avatar name={who.name} me={who.id === ME_ID} size="sm" />}
+                  <EditTask t={t} />
                 </li>
               );
             })}

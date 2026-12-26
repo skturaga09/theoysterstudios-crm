@@ -10,7 +10,7 @@ import { DealStage } from "../../components/deal/deal-stage";
 import { EmptyState } from "../../components/empty-state";
 import { closingThisMonth, countWord, invoiceStatus, invoiceTotals, pipelineMetrics, plural, sum, taskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { memberName, useCrm, useIsMarketer, useIsPm, useMe } from "../../data/store";
+import { memberName, useAccess, useCrm, useIsMarketer, useIsPm, useMe } from "../../data/store";
 import { useContentItems } from "../../data/content";
 import { PaymentsDue } from "../../components/payments-due";
 import type { Conversation } from "../../data/types";
@@ -20,6 +20,7 @@ import { useUi } from "../../lib/ui-store";
 import { LeadFlow } from "./lead-flow";
 import { NextUp, ThisWeek, TodayRail } from "./briefing";
 import { tile } from "../../components/bento";
+import { EditTask } from "../../components/edit-task";
 
 /** Sparkline that ends at the live value. */
 const trend = (v: number, shape: number[]) => [...shape.map((k) => k * v), v];
@@ -382,6 +383,7 @@ function LeadFollowUps() {
 function FollowUps() {
   const tasks = useCrm((s) => s.tasks);
   const toggle = useCrm((s) => s.toggleTask);
+  const runsTasks = useAccess("projects") === "edit";
   const companies = useCrm((s) => s.companies);
   const rows = tasks
     .filter((t) => t.assigneeId === ME_ID || ["overdue", "today"].includes(taskGroup(t)))
@@ -397,7 +399,7 @@ function FollowUps() {
           const g = taskGroup(t);
           return (
             <li key={t.id} className="flex min-h-11 items-center gap-3 border-b border-line py-2">
-              <Checkbox checked={t.done} label={t.title} onCheckedChange={() => toggle(t.id)} />
+              <Checkbox checked={t.done} label={t.title} disabled={!runsTasks && t.assigneeId !== ME_ID} onCheckedChange={() => toggle(t.id)} />
               <div className="min-w-0 flex-1 leading-tight">
                 <StrikeText done={t.done} className="t-dense">{t.title}</StrikeText>
                 <div className="fs-11.5 text-ink-3">{companies.find((c) => c.id === t.companyId)?.name ?? "Internal"}</div>
@@ -405,6 +407,7 @@ function FollowUps() {
               <Pill tone={t.done ? "mute" : g === "overdue" ? "risk" : "warn"}>
                 {t.done ? "Done" : g === "overdue" ? `Overdue · ${fmtDay(t.dueAt)}` : istTime(t.dueAt)}
               </Pill>
+              <EditTask t={t} />
             </li>
           );
         })}

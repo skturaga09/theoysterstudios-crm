@@ -600,3 +600,7 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
 - **Not asked:** adding something new, Undo, and what the app does itself (marking a chat read).
 - ID and bank details name only the field, never the value. The client's portal and signing pages are unchanged.
 - Date fields save once a date is complete, not on each keystroke.
+- **Tasks can be edited in full** from the pencil beside them everywhere they are listed (`EditTask`, one form in
+  composers.tsx): name, due day and time, person, status, priority, approval, start, client and reminder. Admins and
+  project managers edit any task; others only their own, and can't hand it on or change its client. A project's task
+  stays with its project. Changing only the day keeps the time.

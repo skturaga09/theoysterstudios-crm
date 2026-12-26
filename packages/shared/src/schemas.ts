@@ -255,6 +255,11 @@ export const CreateTaskSchema = z.object({
 export const UpdateTaskSchema = patchOf(CreateTaskSchema).extend({
   done: z.boolean().optional(),
   doneAt: iso.nullable().optional(),
+  /** null clears them: no start date, or moved to another client (or to none). */
+  startAt: iso.nullable().optional(),
+  dealId: id.nullable().optional(),
+  companyId: id.nullable().optional(),
+  business: BusinessSchema.nullable().optional(),
 });
 
 export const ACTIVITY_TYPES = ["stage", "email", "call", "meeting", "note", "task", "lead", "won", "invoice"] as const;

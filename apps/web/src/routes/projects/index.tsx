@@ -37,6 +37,7 @@ import { motion } from "motion/react";
 import { BUSINESS_TEXT, BusinessIcon } from "../../components/business-icon";
 import { PageHeader } from "../../components/page-header";
 import { DoneBy } from "../../components/done-by";
+import { dueOnDay, EditTask } from "../../components/edit-task";
 import { TaskLinks } from "../../components/task-links";
 import { Timeline } from "../../components/deal/timeline";
 import { ME_ID } from "../../data/seed";
@@ -127,7 +128,7 @@ async function moveDate(p: Project, tasks: Task[], next?: string) {
   const days = `${Math.abs(shift)} ${Math.abs(shift) === 1 ? "day" : "days"} ${shift > 0 ? "later" : "earlier"}`;
   const note = moving.length + movingToo ? `${moving.length} open ${moving.length === 1 ? "task" : "tasks"} and ${movingToo} ${movingToo === 1 ? "deliverable" : "deliverables"} counted from this date move ${days} too.` : undefined;
   if (!(await confirmChange(p.name, changesBetween(p, { dueDate: next }), note))) return;
-  for (const x of moving) void s.updateTask(x.id, { dueAt: dueOn(addDays(istDay(x.dueAt), shift)) }, true);
+  for (const x of moving) void s.updateTask(x.id, { dueAt: dueOnDay(x, addDays(istDay(x.dueAt), shift)) }, true);
   const deliverables = p.deliverables.map((d) => (d.status !== "delivered" && d.dueDate && deliverableNames.has(d.name) ? { ...d, dueDate: addDays(d.dueDate, shift) } : d));
   void s.updateProject(p.id, { dueDate: next, deliverables }, true);
   toast(`Moved ${moving.length} ${moving.length === 1 ? "task" : "tasks"} ${shift > 0 ? "later" : "earlier"} by ${Math.abs(shift)} ${Math.abs(shift) === 1 ? "day" : "days"}`);
@@ -675,11 +676,12 @@ function Checklist({ p, tasks, canEdit }: { p: Project; tasks: Task[]; canEdit: 
                 {t.done ? (
                   <DoneBy t={t} short />
                 ) : (
-                  <Input type="date" aria-label={`${t.title} due`} disabled={!mine} value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: dueOn(e.target.value) })} className={cn("h-8 w-[140px] font-mono fs-11.5", overdue(t) ? "text-risk" : "text-ink-2")} />
+                  <Input type="date" aria-label={`${t.title} due`} disabled={!mine} value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: dueOnDay(t, e.target.value) })} className={cn("h-8 w-[140px] font-mono fs-11.5", overdue(t) ? "text-risk" : "text-ink-2")} />
                 )}
                 <Select aria-label={`Who does ${t.title}`} disabled={!canEdit} value={t.assigneeId} onChange={(e) => upd({ assigneeId: e.target.value })} className="w-[130px]">
                   {[...people, ...s.members.filter((m) => m.id === t.assigneeId && !people.includes(m))].map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </Select>
+                <EditTask t={t} />
               </div>
               {expanded && (
                 <div className="mb-3 ml-7 flex flex-col gap-3 rounded-card bg-sunken p-3">
@@ -703,7 +705,7 @@ function Checklist({ p, tasks, canEdit }: { p: Project; tasks: Task[]; canEdit: 
                       <Input type="date" value={t.startAt ? istDay(t.startAt) : ""} onChange={(e) => upd({ startAt: e.target.value ? `${e.target.value}T09:00:00+05:30` : undefined })} />
                     </label>
                     <label className="flex flex-col gap-1"><span className="t-meta text-ink-3">Due</span>
-                      <Input type="date" value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: dueOn(e.target.value) })} />
+                      <Input type="date" value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: dueOnDay(t, e.target.value) })} />
                     </label>
                   </fieldset>
                   <TaskLinks t={t} canEdit={mine} />

@@ -7,21 +7,24 @@ export function Checkbox({
   onCheckedChange,
   label,
   className,
+  disabled,
 }: {
   checked: boolean;
   onCheckedChange: (v: boolean) => void;
   label: string;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       role="checkbox"
+      disabled={disabled}
       aria-checked={checked}
       aria-label={label}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors duration-150",
+        "grid size-4 shrink-0 place-items-center rounded-[4px] border disabled:opacity-50 transition-colors duration-150",
         checked ? "border-ink bg-ink text-on-ink" : "border-line-2 bg-surface hover:border-ink-3",
         className,
       )}

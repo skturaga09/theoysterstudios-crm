@@ -36,6 +36,7 @@ import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { useUi } from "../../lib/ui-store";
 import { ContentCalendar, STATUS_STYLE } from "./content";
+import { EditTask } from "../../components/edit-task";
 import { TaskLinks } from "../../components/task-links";
 import { ScheduleMeet } from "../../components/schedule-meet";
 import { ClientName } from "../../components/client-name";
@@ -437,8 +438,8 @@ function TaskList({ c, tasks }: { c: Company; tasks: ReturnType<ReturnType<typeo
   const sorted = [...tasks].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   return (
     <Card title={`Task list · ${tasks.length}`} link={<Link to="/tasks" className="t-meta text-ink-3 hover:text-ink">All tasks →</Link>}>
-      <ul className="m-0 flex list-none flex-col p-0">
-        {sorted.slice(0, 8).map((t) => {
+      <ul className="m-0 flex max-h-[440px] list-none flex-col overflow-y-auto p-0">
+        {sorted.map((t) => {
           const m = members.find((x) => x.id === t.assigneeId);
           const late = istDay(t.dueAt) < today;
           const st = t.status ?? "todo";
@@ -450,6 +451,7 @@ function TaskList({ c, tasks }: { c: Company; tasks: ReturnType<ReturnType<typeo
               {m && <Avatar name={m.name} me={m.id === ME_ID} size="sm" />}
               <span className={cn("shrink-0 text-right font-mono fs-11 whitespace-nowrap", late ? "text-risk" : "text-ink-3")}>{new Date(t.dueAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}</span>
               <Pill tone={st === "in_progress" ? "new" : st === "review" ? "warn" : st === "pending" ? "risk" : "mute"}>{TASK_STATUS_LABEL[st]}</Pill>
+              <EditTask t={t} />
               {open === t.id && <div className="basis-full rounded-card bg-sunken p-2.5"><TaskLinks t={t} canEdit={canProjects === "edit" || t.assigneeId === ME_ID} compact /></div>}
             </li>
           );

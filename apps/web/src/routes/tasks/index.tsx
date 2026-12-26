@@ -9,12 +9,13 @@ import { DoneBy } from "../../components/done-by";
 import { TaskLinks } from "../../components/task-links";
 import { taskGroup, type TaskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { assignable, useCanAssign, useCrm, useMe } from "../../data/store";
+import { assignable, useAccess, useCrm, useMe } from "../../data/store";
 import type { Task } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 import { useCreateAction, usePref } from "../../lib/hooks";
 import { useUi } from "../../lib/ui-store";
 import { Link } from "react-router";
+import { dueOnDay, EditTask, useCanEditTask } from "../../components/edit-task";
 import { confirmChange } from "../../lib/confirm-change";
 
 const statusOf = (t: Task): TaskStatus => (t.done ? "done" : (t.status ?? "todo"));
@@ -279,7 +280,8 @@ function TaskRow({ t }: { t: Task }) {
   const [linksOpen, setLinksOpen] = useState(false);
   const n = t.links?.length ?? 0;
   const members = useCrm((s) => s.members);
-  const canAssign = useCanAssign();
+  const canAssign = useAccess("projects") === "edit";
+  const canEdit = useCanEditTask(t);
   const g = taskGroup(t);
   const upd = (patch: Partial<Task>) => useCrm.getState().updateTask(t.id, patch);
   const small = "";
@@ -292,7 +294,7 @@ function TaskRow({ t }: { t: Task }) {
       transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
       className={cn("flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 overflow-hidden border-b border-line px-1 py-2 transition-colors duration-300", finishing && "bg-ok-wash")}
     >
-      <Checkbox checked={done} label={t.title} onCheckedChange={toggle} />
+      <Checkbox checked={done} label={t.title} disabled={!canEdit} onCheckedChange={toggle} />
       <div className="min-w-0 flex-1 basis-[220px] leading-tight">
         <StrikeText done={done} className="t-dense">{t.title}</StrikeText>
         <div className="fs-11.5 text-ink-3">
@@ -306,18 +308,18 @@ function TaskRow({ t }: { t: Task }) {
           {t.done && <> · <DoneBy t={t} short /></>}
         </div>
       </div>
-      <Select aria-label={`Priority of ${t.title}`} value={t.priority ?? "normal"} onChange={(e) => upd({ priority: e.target.value as Priority })} className={cn("w-[8em]", small, PRIORITY_TEXT[t.priority ?? "normal"])}>
+      <Select aria-label={`Priority of ${t.title}`} disabled={!canEdit} value={t.priority ?? "normal"} onChange={(e) => upd({ priority: e.target.value as Priority })} className={cn("w-[8em]", small, PRIORITY_TEXT[t.priority ?? "normal"])}>
         {[...PRIORITIES].reverse().map((x) => <option key={x} value={x}>{PRIORITY_LABEL[x]}</option>)}
       </Select>
-      <Select aria-label={`Status of ${t.title}`} value={statusOf(t)} onChange={(e) => upd({ status: e.target.value as TaskStatus, done: e.target.value === "done" })} className={cn("w-[9em]", small)}>
+      <Select aria-label={`Status of ${t.title}`} disabled={!canEdit} value={statusOf(t)} onChange={(e) => upd({ status: e.target.value as TaskStatus, done: e.target.value === "done" })} className={cn("w-[9em]", small)}>
         {TASK_STATUSES.map((x) => <option key={x} value={x}>{TASK_STATUS_LABEL[x]}</option>)}
       </Select>
       {t.done ? (
         <span className="w-[10.5em] font-mono fs-11.5 text-ink-3">{fmtDay(t.dueAt)}</span>
       ) : (
-        <Input type="date" aria-label={`${t.title} due`} value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: `${e.target.value}T18:00:00+05:30` })} className={cn("w-[10.5em] font-mono", small, g === "overdue" ? "text-risk" : g === "today" ? "text-warn" : "text-ink-2")} />
+        <Input type="date" aria-label={`${t.title} due`} disabled={!canEdit} value={istDay(t.dueAt)} onChange={(e) => e.target.value && upd({ dueAt: dueOnDay(t, e.target.value) })} className={cn("w-[10.5em] font-mono", small, g === "overdue" ? "text-risk" : g === "today" ? "text-warn" : "text-ink-2")} />
       )}
-      <Select aria-label={`Who does ${t.title}`} disabled={!canAssign && t.assigneeId !== ME_ID} value={t.assigneeId} onChange={(e) => upd({ assigneeId: e.target.value })} className={cn("w-[10.5em]", small)}>
+      <Select aria-label={`Who does ${t.title}`} disabled={!canAssign} value={t.assigneeId} onChange={(e) => upd({ assigneeId: e.target.value })} className={cn("w-[10.5em]", small)}>
         {assignable(members, t.assigneeId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </Select>
       <button
@@ -330,11 +332,12 @@ function TaskRow({ t }: { t: Task }) {
       >
         <Link2 size={14} strokeWidth={1.5} />{n > 0 && n}
       </button>
-      <RemindToggle t={t} />
+      {canEdit && <RemindToggle t={t} />}
+      <EditTask t={t} />
       <DeleteTask t={t} />
       {linksOpen && (
         <div className="mt-1 mb-1 basis-full rounded-card bg-sunken p-2.5 pl-9">
-          <TaskLinks t={t} canEdit={canAssign || t.assigneeId === ME_ID} compact />
+          <TaskLinks t={t} canEdit={canEdit} compact />
         </div>
       )}
     </motion.li>
@@ -359,7 +362,8 @@ function TaskCard({ t }: { t: Task }) {
   const { toggle, finishing, done, assignee, company } = useTaskBits(t);
   const g = taskGroup(t);
   const members = useCrm((s) => s.members);
-  const canAssign = useCanAssign(); // admins and managers hand tasks to someone else, as in the list
+  const canEdit = useCanEditTask(t);
+  const canAssign = useAccess("projects") === "edit"; // admins and managers hand tasks to someone else, as in the list
   return (
     <motion.li
       layout
@@ -370,7 +374,7 @@ function TaskCard({ t }: { t: Task }) {
       className={cn("rounded-card p-3 shadow-rest transition-colors duration-300", finishing ? "bg-ok-wash" : "bg-surface")}
     >
       <div className="flex items-start gap-2.5">
-        <Checkbox checked={done} label={t.title} onCheckedChange={toggle} className="mt-0.5" />
+        <Checkbox checked={done} label={t.title} disabled={!canEdit} onCheckedChange={toggle} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <StrikeText done={done} className="t-dense">{t.title}</StrikeText>
           <div className="mt-0.5 fs-11.5 text-ink-3">{company?.name ?? "Internal"}</div>
@@ -385,6 +389,7 @@ function TaskCard({ t }: { t: Task }) {
         ) : (
           assignee && <Avatar name={assignee.name} me={assignee.id === ME_ID} size="sm" className="ml-auto" />
         )}
+        <EditTask t={t} />
         <DeleteTask t={t} />
       </div>
     </motion.li>

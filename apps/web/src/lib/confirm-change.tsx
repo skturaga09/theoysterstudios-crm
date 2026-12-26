@@ -9,7 +9,7 @@ import { useCrm } from "../data/store";
 export type Change = { label: string; from?: string; to?: string };
 
 const LABEL: Record<string, string> = {
-  ownerId: "Owner", assigneeId: "Assigned to", managerId: "Manager", editorId: "Editor", contactId: "Contact", companyId: "Client", projectId: "Project",
+  ownerId: "Owner", assigneeId: "Assigned to", managerId: "Manager", editorId: "Editor", contactId: "Contact", companyId: "Client", projectId: "Project", dealId: "Lead", title: "Title", approval: "Client approval",
   valuePaise: "Value", retainerPaise: "Monthly retainer", feePaise: "Fee", ratePaise: "Price", closeAt: "Close date", nextFollowUpAt: "Next follow-up", createdAt: "Enquiry date",
   dueAt: "Due", startAt: "Start", quoteUrl: "Drive link", driveUrl: "Drive link", rawUrl: "Raw file link", scriptUrl: "Script link", referenceUrl: "Reference link",
   calendarUrl: "Content calendar link", brandAssetsUrl: "Brand assets link", gstin: "GSTIN", remind: "Calendar reminder", photo: "Photographers", video: "Cinematographers",
@@ -38,8 +38,10 @@ function show(key: string, v: unknown): string | undefined {
   if (["ownerId", "assigneeId", "managerId", "editorId"].includes(key)) return s.members.find((m) => m.id === text)?.name ?? "Unassigned";
   if (key === "contactId") return s.contacts.find((c) => c.id === text)?.name ?? "Someone else";
   if (key === "companyId") return s.companies.find((c) => c.id === text)?.name ?? "Another client";
+  if (key === "dealId") return s.deals.find((d) => d.id === text)?.title ?? "Another lead";
   if (key === "projectId") return s.projects.find((p) => p.id === text)?.name ?? "Deleted service";
   if (VALUES[key]) return VALUES[key][text] ?? capital(text);
+  if (key === "dueAt") return `${toDmy(istDay(text))}, ${new Date(text).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`;
   if (/^\d{4}-\d{2}-\d{2}(T|$)/.test(text)) return toDmy(text.length === 10 ? text : istDay(text));
   return text;
 }

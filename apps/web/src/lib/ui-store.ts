@@ -8,9 +8,9 @@ interface UiState {
   dealId?: string;
   openDeal: (id: string) => void;
   closeDeal: () => void;
-  /** `invoiceId`: edit that draft instead of creating a new invoice. */
-  composer?: { kind: Composer; dealId?: string; stage?: string; invoiceId?: string; business?: Business };
-  openComposer: (kind: Composer, opts?: { dealId?: string; stage?: string; invoiceId?: string; business?: Business }) => void;
+  /** `invoiceId` / `taskId`: edit that draft or task instead of creating a new one. */
+  composer?: { kind: Composer; dealId?: string; stage?: string; invoiceId?: string; taskId?: string; business?: Business };
+  openComposer: (kind: Composer, opts?: { dealId?: string; stage?: string; invoiceId?: string; taskId?: string; business?: Business }) => void;
   closeComposer: () => void;
   create?: () => void;
   setCreate: (fn?: () => void) => void;
