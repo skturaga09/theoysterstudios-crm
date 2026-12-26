@@ -1286,6 +1286,15 @@ describe("api", () => {
     expect(tasks.every((t) => +new Date(t.dueAt) > Date.now() - 86400_000)).toBe(true); // counted from today, not from last January
   });
 
+  it("opens a ₹0 confirmed booking with its project, for clients added without one, that takes services", async () => {
+    const co = (await call("POST", "/companies", { name: "Direct Clinic", ownerId: "sr", business: "marketing" })).json();
+    const r = await call("POST", "/deals", { title: "Marketing services", companyId: co.id, stage: "won", valuePaise: 0, closeAt: "2026-12-26T00:00:00+05:30", ownerId: "sr", channel: "referral", business: "marketing", health: "ok" });
+    expect(r.statusCode).toBe(201);
+    expect(await deps.db.collection("projects").countDocuments({ dealId: r.json().id })).toBe(1);
+    const site = { id: "w", name: "Website", amountPaise: 25_000_00, date: "2026-12-26" };
+    expect((await call("PUT", `/deals/${r.json().id}/extras`, { extras: [site] })).json().valuePaise).toBe(25_000_00);
+  });
+
   it("notifies people of work given to them, new leads, late replies and their day", async () => {
     const nina = (await call("POST", "/members", { email: "nina@gmail.com", role: "pm" })).json().id;
     const as = "ok:nina@gmail.com";

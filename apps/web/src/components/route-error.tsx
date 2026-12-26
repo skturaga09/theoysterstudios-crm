@@ -1,13 +1,13 @@
 import { Button } from "@pinnacle/ui";
 import { TriangleAlert } from "lucide-react";
 import { useRouteError } from "react-router";
-import { isStaleBundle, reloadForNewVersion } from "../lib/stale";
+import { isReloading, isStaleBundle, reloadForNewVersion } from "../lib/stale";
 import { EmptyState } from "./empty-state";
 
 /** Shown instead of a blank screen when a page fails to load; an outdated tab updates itself. */
 export function RouteError() {
   const error = useRouteError();
-  if (isStaleBundle(error) && reloadForNewVersion()) return <div className="p-8 t-dense text-ink-3">Updating to the latest version…</div>;
+  if (isReloading() || (isStaleBundle(error) && reloadForNewVersion())) return <div className="p-8 t-dense text-ink-3">Updating to the latest version…</div>;
   return (
     <div className="p-8">
       <EmptyState

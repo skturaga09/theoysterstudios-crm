@@ -35,6 +35,7 @@ import type { Company, Contact } from "../../data/types";
 import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { useUi } from "../../lib/ui-store";
+import { ClientExtras } from "../../components/deal/deal-extras";
 import { UnstartedServices } from "../../components/deal/deal-project";
 import { ProjectList } from "../projects/index";
 import { ContentCalendar, STATUS_STYLE } from "./content";
@@ -390,6 +391,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
           <ProjectList projects={s.projects.filter((p) => p.companyId === c.id)} />
           <UnstartedServices companyId={c.id} />
         </Card>
+        <ClientExtras company={c} />
         {seesMoney && <MonthByMonth companyId={c.id} />}
         {seesMoney && <section className={tile}><ServiceCosts companyId={c.id} projects={s.projects.filter((p) => p.companyId === c.id)} /></section>}
         <Card title={`Pending production · ${w.production.length}`} link={toContent}>

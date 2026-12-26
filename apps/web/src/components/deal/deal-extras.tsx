@@ -1,11 +1,13 @@
 import { fmtDate, formatFull, istDay, parseRupees, type Extra } from "@pinnacle/shared";
 import { Button, confirmDialog, Input, toast } from "@pinnacle/ui";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { extrasTotal, setExtras } from "../../data/finance";
-import { useCrm, useIsAdmin } from "../../data/store";
-import type { Deal } from "../../data/types";
+import { startBooking, useAccess, useCrm, useIsAdmin } from "../../data/store";
+import type { Company, Deal } from "../../data/types";
+import { useUi } from "../../lib/ui-store";
+import { tile } from "../bento";
 import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const COMMON = { photography: ["Additional hours", "Travel expenses"], marketing: ["Website", "Additional reels", "Travel expenses"] };
@@ -70,6 +72,37 @@ export function DealExtras({ deal }: { deal: Deal }) {
       ))}
       {canEdit && form && business === "marketing" && (
         <p className="t-meta m-0 mt-2 text-ink-3">For a one-time service. Something they'll pay every month goes in the retainer, under <Link to={`/marketing/${deal.companyId}?tab=subscription`} className="underline hover:text-ink">Subscription</Link>.</p>
+      )}
+    </section>
+  );
+}
+
+/** On a marketing client's page: what they took on top of the retainer, for each confirmed booking, and the invoice for it. */
+export function ClientExtras({ company }: { company: Company }) {
+  const deals = useCrm((s) => s.deals).filter((d) => d.companyId === company.id && d.stage === "won");
+  const isAdmin = useIsAdmin();
+  const canBill = useAccess("finance") === "edit";
+  const [busy, setBusy] = useState(false);
+  if (!isAdmin && !deals.some((d) => d.extras?.length)) return null;
+  return (
+    <section className={`${tile} flex flex-col gap-5`}>
+      {deals.map((d) => (
+        <div key={d.id}>
+          {deals.length > 1 && <p className="t-dense m-0 mb-2 font-medium">{d.title}</p>}
+          <DealExtras deal={d} />
+          {canBill && !!d.extras?.length && <Button size="sm" variant="ink" className="mt-2" onClick={() => useUi.getState().openComposer("invoice", { dealId: d.id })}><FileText strokeWidth={1.5} /> Create invoice</Button>}
+        </div>
+      ))}
+      {!deals.length && (
+        <div>
+          <h3 className="t-eyebrow m-0 mb-2 text-ink-3">Additional services</h3>
+          <p className="t-meta m-0 mb-2 text-ink-3">This client was added without a booking. Start one to add services such as a website or an extra shoot. It also opens a project with the marketing checklist.</p>
+          <Button size="sm" disabled={busy} onClick={async () => {
+            setBusy(true);
+            await startBooking(company).catch((e: Error) => toast(`Couldn't start the booking — ${e.message}`));
+            setBusy(false);
+          }}><Plus strokeWidth={1.5} /> {busy ? "Starting…" : "Start a booking"}</Button>
+        </div>
       )}
     </section>
   );

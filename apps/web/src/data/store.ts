@@ -177,6 +177,15 @@ export async function startProjectOf(deal: Deal) {
   await api(`/deals/${deal.id}/project`, { method: "POST" });
   await pullProject(deal.id);
 }
+/** A client added straight to the list has no booking to put services on: this makes one worth ₹0, already confirmed, with its project. */
+export async function startBooking(c: Company) {
+  const at = new Date().toISOString();
+  const body = { title: "Marketing services", companyId: c.id, stage: "won" as const, valuePaise: 0, closeAt: at, ownerId: c.ownerId, channel: "referral" as const, business: "marketing" as const, health: "ok" as const };
+  const deal: Deal = IS_DEMO ? { ...body, id: uid("d"), createdAt: at, wonAt: at, position: 0 } : await api<Deal>("/deals", { method: "POST", body });
+  useCrm.setState((s) => ({ deals: [deal, ...s.deals.filter((d) => d.id !== deal.id)] }));
+  if (IS_DEMO) demoProject(deal);
+  else await pullProject(deal.id);
+}
 
 
 const raw = create<CrmState>((set, get) => ({
