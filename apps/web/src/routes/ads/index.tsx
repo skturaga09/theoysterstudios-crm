@@ -76,7 +76,7 @@ export function AdLeadsRoute() {
         sub="People who filled in a lead form from your ads. Sales replies to them; phone numbers and amounts stay with Sales."
         stats={[
           { label: "Leads", value: all.length, tone: "signal" },
-          { label: "Not yet contacted", value: all.filter((x) => x.status === "new").length, tone: "risk" },
+          { label: "Still marked New", value: all.filter((x) => x.status === "new").length, tone: "risk" },
           { label: "Confirmed", value: all.filter((x) => x.outcome === "won").length, tone: "ok" },
         ]}
       />
