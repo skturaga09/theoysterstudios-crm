@@ -54,6 +54,12 @@ export function PostProductionRoute() {
   const clientName = (c: ContentItem) => companies.find((x) => x.id === c.companyId)?.name ?? "Client";
   const editors = members.filter((m) => roleOf(m.role) === "editor");
   const editorName = (id?: string) => (id ? (members.find((m) => m.id === id)?.name ?? "Former teammate") : "No editor");
+  /** "Ravi · 4 open, 1 late": how much each editor already has, to share work evenly. */
+  const withLoad = (id: string) => {
+    const mine = videos.filter((c) => c.editorId === id && open(c));
+    const n = mine.filter(late).length;
+    return `${editorName(id)} · ${mine.length} open${n ? `, ${n} late` : ""}`;
+  };
   const q = query.trim().toLowerCase();
   // Open work first, the nearest deadline on top; uploaded videos last, newest first.
   const rows = videos
@@ -98,7 +104,7 @@ export function PostProductionRoute() {
             {canRun && (
               <Select aria-label="Editor" value={who} onChange={(e) => setWho(e.target.value)} className="w-[170px]">
                 <option value="">All editors</option>
-                {[...new Set([...editors.map((m) => m.id), ...videos.map((c) => c.editorId ?? "none")])].map((id) => <option key={id} value={id}>{editorName(id === "none" ? undefined : id)}</option>)}
+                {[...new Set([...editors.map((m) => m.id), ...videos.map((c) => c.editorId ?? "none")])].map((id) => <option key={id} value={id}>{id === "none" ? "No editor" : withLoad(id)}</option>)}
               </Select>
             )}
             <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as ContentStatus | "")} className="w-[170px]">
@@ -134,7 +140,8 @@ export function PostProductionRoute() {
                         <select aria-label={`Editor of ${c.title}`} value={c.editorId ?? ""} onChange={(e) => updateContent(c.id, { editorId: e.target.value || undefined })} className={cn(cell, "w-[104px]", !c.editorId && "text-warn")}>
                           <option value="">No editor</option>
                           {c.editorId && !editors.some((m) => m.id === c.editorId) && <option value={c.editorId}>{editorName(c.editorId)}</option>}
-                          {editors.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                          {/* The closed cell shows the chosen option, so the current editor stays a plain name. */}
+                          {editors.map((m) => <option key={m.id} value={m.id}>{m.id === c.editorId ? m.name : withLoad(m.id)}</option>)}
                         </select>
                       </td>
                     )}
@@ -173,7 +180,7 @@ export function PostProductionRoute() {
           title="Add a video"
           footer={<div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setAdding(false)}>Cancel</Button><Button type="submit" form="post-form" variant="ink" disabled={!editors.length}>Add video</Button></div>}
         >
-          {adding && <AddVideo editors={editors} onDone={() => setAdding(false)} />}
+          {adding && <AddVideo editors={editors.map((m) => ({ id: m.id, label: withLoad(m.id) }))} onDone={() => setAdding(false)} />}
         </Sheet>
       )}
     </>
@@ -202,7 +209,7 @@ function LinkCell({ item: c, field, label, canEdit }: { item: ContentItem; field
 const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="flex flex-col gap-1.5"><span className="fs-12.5 font-medium">{label}</span>{children}</label>;
 
 /** Give a video to an editor: one already planned on the client's content calendar, or a new one. */
-function AddVideo({ editors, onDone }: { editors: { id: string; name: string }[]; onDone: () => void }) {
+function AddVideo({ editors, onDone }: { editors: { id: string; label: string }[]; onDone: () => void }) {
   const companies = useCrm((s) => s.companies);
   const all = useContentItems();
   const [companyId, setCompanyId] = useState("");
@@ -252,7 +259,7 @@ function AddVideo({ editors, onDone }: { editors: { id: string; name: string }[]
         <Field label="Editor">
           <Select value={editorId} onChange={(e) => setEditorId(e.target.value)}>
             <option value="">Choose an editor</option>
-            {editors.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {editors.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </Select>
         </Field>
         <Field label="Deadline"><Input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className="font-mono" /></Field>
