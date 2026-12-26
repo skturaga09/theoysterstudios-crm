@@ -29,7 +29,7 @@ import { useContentItems, type ContentItem } from "../../data/content";
 import { expenseClient } from "../../data/finance";
 import { invoiceStatus, isMarketingClient, isMarketingLead, retainerStatus } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { assignable, useAccess, useCanEdit, useCrm } from "../../data/store";
+import { assignable, useAccess, useCanEdit, useCrm, useIsMarketer } from "../../data/store";
 import { ServiceCosts } from "../records/client";
 import type { Company, Contact } from "../../data/types";
 import { api } from "../../lib/api";
@@ -95,6 +95,8 @@ export function MarketingClientsRoute() {
   const deals = useCrm((s) => s.deals);
   const navigate = useNavigate();
   const work = useWork();
+  const sales = useAccess("sales");
+  const canMove = useAccess("projects") === "edit" || sales === "edit" || sales === "own";
   const inPipeline = (c: Company) => isMarketingLead(c, deals);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -107,9 +109,9 @@ export function MarketingClientsRoute() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Marketing clients"
-        sub={`Every retainer client, with their content, subscription and pending work. Drag a card to change where the account stands.${leads ? ` ${leads} Marketing ${leads === 1 ? "lead is" : "leads are"} still in the Pipeline and appear here once won.` : ""}`}
+        sub={`Every retainer client, with their content, ${sales === "none" ? "" : "subscription "}and pending work.${canMove ? " Drag a card to change where the account stands." : ""}${leads ? ` ${leads} Marketing ${leads === 1 ? "lead is" : "leads are"} still in the Pipeline and appear here once won.` : ""}`}
         stats={ACCOUNT_STATUSES.map((st) => ({ label: ACCOUNT_STATUS_LABEL[st], value: clients.filter((c) => statusOf(c) === st).length, tone: st === "active" ? ("ok" as const) : st === "on_hold" ? ("risk" as const) : ("signal" as const) }))}
-        actions={<Button variant="ink" onClick={() => useUi.getState().openComposer("company", { business: "marketing" })}><Plus strokeWidth={1.5} /> Add client</Button>}
+        actions={sales !== "none" && <Button variant="ink" onClick={() => useUi.getState().openComposer("company", { business: "marketing" })}><Plus strokeWidth={1.5} /> Add client</Button>}
       />
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative w-full max-w-[280px]">
@@ -154,7 +156,7 @@ export function MarketingClientsRoute() {
                   return (
                     <motion.div key={c.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }}>
                     <button
-                      draggable
+                      draggable={canMove}
                       onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}
                       onClick={() => navigate(`/marketing/${c.id}`)}
                       className="flex w-full cursor-pointer items-center gap-3 rounded-[16px] bg-surface p-3 text-left shadow-rest transition-shadow hover:shadow-pop"
@@ -197,8 +199,10 @@ export function MarketingClientRoute() {
   const contact = useCrm((s) => s.contacts.find((x) => x.companyId === id));
   const canRun = useCanRun(c);
   const projectsAccess = useAccess("projects");
+  const marketer = useIsMarketer(); // content only: the API leaves out contacts, billing and the subscription
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab) || "overview";
+  const asked = (params.get("tab") as Tab) || "overview";
+  const tab = marketer && asked === "subscription" ? "overview" : asked;
   if (!c) return <EmptyState icon={Megaphone} title="Client not found" body="It may have been removed, or the link is old." action={<Button asChild><Link to="/marketing">All marketing clients</Link></Button>} />;
   const st = statusOf(c);
   return (
@@ -214,7 +218,7 @@ export function MarketingClientRoute() {
             <span>{c.category ?? c.industry ?? "Category not set"}</span>
             {contact?.phone && <a href={`tel:${contact.phone}`} className="inline-flex items-center gap-1 hover:text-ink"><Phone size={13} strokeWidth={1.5} />{contact.phone}</a>}
             {contact?.email && <a href={`mailto:${contact.email}`} className="inline-flex items-center gap-1 hover:text-ink"><Mail size={13} strokeWidth={1.5} />{contact.email}</a>}
-            <Link to={`/clients/${c.id}`} className="text-ink-3 hover:text-ink">Full client record →</Link>
+            {!marketer && <Link to={`/clients/${c.id}`} className="text-ink-3 hover:text-ink">Full client record →</Link>}
           </p>
         </div>
         <ScheduleMeet companyId={c.id} />
@@ -224,7 +228,7 @@ export function MarketingClientRoute() {
         value={tab}
         onChange={(t) => setParams(t === "overview" ? {} : { tab: t }, { replace: true })}
         className="self-start"
-        options={[{ value: "overview", label: "Overview" }, { value: "subscription", label: "Subscription" }, { value: "content", label: "Content calendar" }]}
+        options={[{ value: "overview", label: "Overview" }, ...(marketer ? [] : [{ value: "subscription" as const, label: "Subscription" }]), { value: "content", label: "Content calendar" }]}
       />
       {tab === "overview" ? <Overview c={c} canRun={canRun} /> : tab === "subscription" ? <Subscription key={c.id} c={c} canRun={canRun} /> : <ContentCalendar companyId={c.id} canEdit={projectsAccess === "edit" || projectsAccess === "own"} canDelete={projectsAccess === "edit"} />}
     </div>
@@ -318,6 +322,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
   const toContent = <button onClick={() => setParams({ tab: "content" })} className="t-meta text-ink-3 hover:text-ink">Content calendar →</button>;
   const row = "grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2 py-1.5 fs-12.5";
   const canEditInfo = useCanEdit(c.ownerId);
+  const marketer = useIsMarketer();
   const [editing, setEditing] = useState(false);
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -335,13 +340,13 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
               {ACCOUNT_STATUSES.map((x) => <option key={x} value={x}>{ACCOUNT_STATUS_LABEL[x]}</option>)}
             </Select>
           </div>
-          <div className={row}><span className="text-ink-3">Contact person</span><span>{contact?.name ?? "—"}</span></div>
+          {!marketer && <><div className={row}><span className="text-ink-3">Contact person</span><span>{contact?.name ?? "—"}</span></div>
           <div className={row}><span className="text-ink-3">Phone</span><span className="font-mono">{contact?.phone ?? "—"}</span></div>
-          <div className={row}><span className="text-ink-3">Email</span><span className="truncate">{contact?.email ?? "—"}</span></div>
+          <div className={row}><span className="text-ink-3">Email</span><span className="truncate">{contact?.email ?? "—"}</span></div></>}
           <div className={row}><span className="text-ink-3">Website</span>{c.domain ? <a href={`https://${c.domain}`} target="_blank" rel="noreferrer" className="truncate text-signal hover:underline">{c.domain}</a> : <span>—</span>}</div>
           <div className={row}><span className="text-ink-3">City</span><span>{c.city || "—"}</span></div>
-          <div className={row}><span className="text-ink-3">GSTIN</span><span className="font-mono">{c.gstin || "Unregistered"}</span></div>
-          <div className={row}><span className="text-ink-3">Billing address</span><span className="whitespace-pre-line">{c.address || "—"}</span></div>
+          {!marketer && <><div className={row}><span className="text-ink-3">GSTIN</span><span className="font-mono">{c.gstin || "Unregistered"}</span></div>
+          <div className={row}><span className="text-ink-3">Billing address</span><span className="whitespace-pre-line">{c.address || "—"}</span></div></>}
           </>}
         </Card>
 
@@ -376,7 +381,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
         <Card title={`Pending content · ${w.toPublish.length}`} link={toContent}>
           <ContentList items={w.toPublish} empty="Nothing waiting for approval or publishing." date="publishDate" />
         </Card>
-        {c.subscription && (
+        {c.subscription && !marketer && (
           <Card title="Subscription" link={<button onClick={() => setParams({ tab: "subscription" })} className="t-meta text-ink-3 hover:text-ink">Details →</button>}>
             <p className="m-0 flex flex-wrap items-center gap-2 fs-12.5">
               <b className="font-medium">{c.subscription.plan === "quarterly" ? "Quarterly" : "Monthly"}</b>

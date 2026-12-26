@@ -2,7 +2,7 @@
  * Live: checks for new conversations from the connected channels every 30 seconds while the app is open.
  * Demo: a few believable sample leads trickle in instead, exercising the feed flash and nav count.
  */
-import { lakh } from "@pinnacle/shared";
+import { accessOf, lakh } from "@pinnacle/shared";
 import { useEffect } from "react";
 import { useCrm } from "./store";
 import { api } from "../lib/api";
@@ -32,7 +32,7 @@ const POOL: Seed[] = [
 export function useLiveArrivals() {
   useEffect(() => {
     if (!IS_DEMO) {
-      if (useSession.getState().me?.role === "editor") return; // editors have no Inbox
+      if (accessOf(useSession.getState().me?.role ?? "", "sales") === "none") return; // no Inbox to keep up to date
       // shortcut: polling every 30s; switch to server-sent events if leads need to appear instantly.
       const poll = async () => {
         if (document.hidden) return;

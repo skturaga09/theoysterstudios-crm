@@ -5,7 +5,7 @@ import { Navigate, Outlet, useLocation } from "react-router";
 import { Composers } from "../components/composers";
 import { DealSheet } from "../components/deal/deal-sheet";
 import { useLiveArrivals } from "../data/live";
-import { useIsEditor, useIsPm } from "../data/store";
+import { useIsEditor, useIsMarketer, useIsPm } from "../data/store";
 import { useCommandGroups } from "./command-groups";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
@@ -24,9 +24,14 @@ export function AppShell() {
   const [drawer, setDrawer] = useState(false);
   const editor = useIsEditor();
   const pm = useIsPm();
+  const marketer = useIsMarketer();
   // Any other address an editor types or follows leads back to their one screen.
   if (editor && pathname !== "/post") return <Navigate to="/post" replace />;
-  if (pm && /^\/(reports|settings(?!\/(notifications|playbook)$))/.test(pathname)) return <Navigate to="/" replace />;
+  if ((pm || marketer) && /^\/settings(?!\/(notifications|playbook)$)/.test(pathname)) return <Navigate to="/" replace />;
+  if (pm && pathname.startsWith("/reports")) return <Navigate to="/" replace />;
+  // A client opens as its content workspace for them; the sales and money screens aren't theirs.
+  if (marketer && /^\/clients\/./.test(pathname)) return <Navigate to={pathname.replace("/clients/", "/marketing/")} replace />;
+  if (marketer && /^\/(clients|pipeline|deals|inbox|contacts|quotes|invoices|team)(\/|$)/.test(pathname)) return <Navigate to="/" replace />;
 
   return (
     <div className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-bg lg:grid-cols-[calc(232px*var(--fs,1))_minmax(0,1fr)] print:block print:h-auto print:overflow-visible">

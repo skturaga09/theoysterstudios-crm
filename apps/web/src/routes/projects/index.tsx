@@ -42,7 +42,7 @@ import { Timeline } from "../../components/deal/timeline";
 import { ME_ID } from "../../data/seed";
 import { DealPayments } from "../../components/deal/deal-money";
 import { stageState } from "../../data/finance";
-import { assignable, useAccess, useCrm } from "../../data/store";
+import { assignable, useAccess, useCrm, useIsMarketer } from "../../data/store";
 import type { Project, ProjectEvent, Task } from "../../data/types";
 import { usePref } from "../../lib/hooks";
 import { api } from "../../lib/api";
@@ -260,11 +260,13 @@ export function ProjectRoute() {
   const navigate = useNavigate();
   const s = useCrm();
   // Admins and project managers change the project; others see it and update the tasks given to them.
-  const canEdit = useAccess("projects") === "edit";
+  const projects = useAccess("projects");
+  const canEdit = projects === "edit";
   const finance = useAccess("finance");
   const canSeeFinance = finance === "edit" || (finance === "view" && canEdit); // project managers: without costs and profit
+  const marketer = useIsMarketer(); // no amounts: the API leaves out the retainer and fees
   const canSeeCommunication = useAccess("sales") !== "none";
-  const canSeeSchedule = useAccess("sales") !== "none" && useAccess("finance") !== "none";
+  const canSeeSchedule = canSeeCommunication && finance !== "none";
   const p = s.projects.find((x) => x.id === id);
   if (!p)
     return (
@@ -334,7 +336,7 @@ export function ProjectRoute() {
               )}
               {!wedding && (
                 <>
-                  <span className="t-meta text-ink-3">Retainer / month</span>
+                  {!marketer && <><span className="t-meta text-ink-3">Retainer / month</span>
                   <Input
                     inputMode="numeric"
                     aria-label="Monthly retainer in rupees"
@@ -344,7 +346,7 @@ export function ProjectRoute() {
                       if (r !== p.retainerPaise) set({ retainerPaise: r });
                     }}
                     placeholder="₹"
-                  />
+                  /></>}
                   <span className="t-meta text-ink-3">Content calendar</span>
                   <UrlField value={p.calendarUrl} label="Content calendar link" onSave={(calendarUrl) => set({ calendarUrl })} placeholder="Notion or Sheets link" />
                 </>
@@ -363,7 +365,8 @@ export function ProjectRoute() {
             </section>
             <Links p={p} set={set} />
           </Fold>
-          <ClientPortal p={p} canShare={canEdit} />
+          {/* The client's page shows invoices and payments, so not to people who see only their own projects. */}
+          {projects !== "own" && <ClientPortal p={p} canShare={canEdit} />}
           {canEdit && <ClientUpdates p={p} />}
         </aside>
         </fieldset>
@@ -789,6 +792,7 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
   const [fee, setFee] = useState("");
   const roles = CREW_ROLES[p.business];
   const isFreelancer = who.startsWith("f:");
+  const marketer = useIsMarketer();
   return (
     <section>
       <ul className="m-0 list-none p-0">
@@ -802,7 +806,7 @@ function Crew({ p, set }: { p: Project; set: (patch: Partial<Project>) => void }
               <span className="t-dense min-w-0 flex-1 truncate">
                 {name} <span className="fs-11.5 text-ink-3">· {c.role}{c.freelancerId ? " · freelancer" : ""}</span>
               </span>
-              {c.freelancerId && (
+              {c.freelancerId && !marketer && (
                 <Input
                   aria-label={`${name}'s fee for this project`}
                   inputMode="decimal"

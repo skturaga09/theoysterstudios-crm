@@ -9,7 +9,7 @@ import { CHANNEL_STATUS, type ChannelStatus } from "../../data/seed";
 import { IS_DEMO } from "../../lib/demo";
 import { channelsFrom, type IntegrationStatus } from "../../data/sync";
 import { GoogleAccounts, GoogleSetup, LeadAdsSetup, MetaSetup, RazorpaySetup, setupProgress, useSetupState, WhatsAppSetup } from "./setup";
-import { assignable, defaultOwnerId, useCrm, useMe, useWorkspace } from "../../data/store";
+import { leadOwners, defaultOwnerId, useCrm, useMe, useWorkspace } from "../../data/store";
 import type { Company, Contact } from "../../data/types";
 import { api, ApiError } from "../../lib/api";
 import { fmtAgo } from "../../shell/sidebar";
@@ -517,7 +517,7 @@ export function RoutingRoute() {
           </label>
           <label className="flex flex-col gap-1.5"><span className="fs-12 text-ink-3">Assign to</span>
             <Select value={draft.ownerId} onChange={(e) => setDraft({ ...draft, ownerId: e.target.value })}>
-              {assignable(members).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              {leadOwners(members).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Select>
           </label>
           <Button type="submit" variant="ink" className="col-span-2 md:col-span-1"><Plus strokeWidth={1.5} /> Add rule</Button>
@@ -694,7 +694,7 @@ function ImportPanel() {
             ))}
             <label className="flex flex-col gap-1.5">
               <span className="fs-12 text-ink-3">Owner for all rows</span>
-              <Select value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>{assignable(members).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
+              <Select value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>{leadOwners(members).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="fs-12 text-ink-3">Business when not given</span>

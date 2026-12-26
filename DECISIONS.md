@@ -586,3 +586,8 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
   were paid. Never costs, profit, salaries, the dashboard, Reports, Settings or Integrations. The API sends them only
   freelancer payments from Expenses, no lead-routing rules, and only their own Google account from Integrations.
   Their home shows late work, videos to approve and payments due instead of sales figures.
+- **Performance marketers** (sales: none, projects: own): their projects and tasks, their clients' content workspace
+  (`MARKETER_CLIENT_FIELDS`), and `GET /ad-leads`, which feeds Ad leads and Lead sources without amounts, phone numbers
+  or form answers. A test reads every GET address as a marketer and fails if an amount or phone number comes back.
+- The client's portal link shows invoices and payments, so people who see only their own projects don't get it.
+- Leads, clients and chats can be given only to roles that see them (`leadOwners`).

@@ -4,7 +4,7 @@ import { ArrowDownUp, Bell, BookOpen, Building, KanbanSquare, ListChecks, Packag
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { PageHeader } from "../../components/page-header";
-import { useIsPm, useWorkspace } from "../../data/store";
+import { useIsMarketer, useIsPm, useWorkspace } from "../../data/store";
 
 export const SECTIONS = [
   { to: "playbook", label: "Playbook", icon: BookOpen },
@@ -21,14 +21,14 @@ export const SECTIONS = [
 
 export function SettingsLayout() {
   const studioName = useWorkspace().studioName;
-  const pm = useIsPm(); // the shell keeps them out of the other sections
+  const few = [useIsPm(), useIsMarketer()].some(Boolean); // the shell keeps them out of the other sections
   return (
     <>
-      <PageHeader eyebrow={studioName} title={pm ? "Alerts & playbook" : "Settings"} />
+      <PageHeader eyebrow={studioName} title={few ? "Alerts & playbook" : "Settings"} />
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12">
         <nav aria-label="Settings" className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
           <ul className="m-0 flex list-none gap-1 p-0 lg:sticky lg:top-0 lg:flex-col">
-            {SECTIONS.filter((s) => !pm || s.to === "notifications" || s.to === "playbook").map((s) => (
+            {SECTIONS.filter((s) => !few || s.to === "notifications" || s.to === "playbook").map((s) => (
               <li key={s.to} className="shrink-0">
                 <NavLink
                   to={s.to}

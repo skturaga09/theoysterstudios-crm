@@ -836,7 +836,7 @@ describe("api", () => {
         expect((await as("PATCH", `/tasks/${given.id}`, link)).statusCode, `${role} change`).toBe(422);
       }
       expect((await as("GET", `/projects/${other.p}`)).statusCode).toBe(404);
-      if (role !== "marketer") expect((await as("POST", "/tasks", { ...task, dealId: "someone-elses-lead" })).statusCode).toBe(422); // marketers may see leads
+      expect((await as("POST", "/tasks", { ...task, dealId: "someone-elses-lead" })).statusCode).toBe(422);
 
       // Their own work is unaffected: a personal task, one on their project and its client, and updating the given one.
       expect((await as("POST", "/tasks", task)).statusCode).toBe(201);
@@ -935,15 +935,77 @@ describe("api", () => {
     expect((await pm("GET", "/routing")).json()).toEqual({ rules: [] });
   });
 
+  it("performance marketers see their clients' content and ad leads, but no pipeline, amounts or phone numbers", async () => {
+    const me = (await call("POST", "/members", { email: "perf-view@gmail.com", role: "marketer" })).json().id as string;
+    const as = (method: "GET" | "POST" | "PATCH", url: string, payload?: object) => call(method, url, payload, "ok:perf-view@gmail.com");
+    await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), legalName: "The Oyster Studios", gstin: "29ABCDE1234F1Z5" });
+    // Distinctive values, so a leak anywhere shows up: amounts start 7654, the phone 98111, the document link SECRET.
+    const co = (await call("POST", "/companies", { name: "Perf Brand", ownerId: "sr", business: "marketing", gstin: "29AAPFP7781K1ZD", address: "SECRET street", links: [{ label: "Contract", url: "https://drive.google.com/SECRET" }], subscription: { plan: "monthly", retainerPaise: 76540001 } })).json();
+    await call("POST", "/contacts", { name: "Perf Contact", companyId: co.id, ownerId: "sr", source: "web", phone: "+919811100001", email: "secret@perfbrand.in" });
+    const deal = (await call("POST", "/deals", { title: "Perf retainer", companyId: co.id, valuePaise: 76540002, closeAt: "2027-01-01T00:00:00+05:30", ownerId: "sr", channel: "facebook", business: "marketing", stage: "won" })).json();
+    const project = (await call("GET", `/projects?dealId=${deal.id}`)).json()[0];
+    const f = (await call("POST", "/freelancers", { name: "Perf Freelancer", phone: "+919811100002" })).json();
+    await call("PATCH", `/projects/${project.id}`, { retainerPaise: 76540003, crew: [{ memberId: me, role: "Performance marketer" }, { freelancerId: f.id, role: "Designer", feePaise: 76540004 }] });
+    await call("POST", "/invoices", { companyId: co.id, dealId: deal.id, dueAt: "2027-01-01T00:00:00+05:30", supply: "intra", lines: [{ desc: "Retainer", sac: "998361", qty: 1, ratePaise: 76540005 }] });
+    const link = (await call("POST", `/projects/${project.id}/portal`, { origin: "https://crm.example.com" })).json();
+    expect(link.token).toBeTruthy();
+    const post = (await call("POST", "/content", { companyId: co.id, title: "Perf reel" })).json();
+    const elsewhere = (await call("POST", "/companies", { name: "Not Theirs Either", ownerId: "sr", business: "marketing" })).json();
+    const at = new Date().toISOString();
+    const lead = { channel: "facebook", lastMessageAt: at, createdAt: at, unread: true };
+    await deps.db.collection<{ _id: string }>("conversations").insertMany([
+      { _id: "ad-1", ...lead, externalId: "ad-1", name: "Asha", handle: "+919811100003", city: "Pune", business: "marketing", dealId: deal.id, messages: [{ id: "1", direction: "in", at, body: "Lead form (campaign Diwali, reels, ad Two)\n\nPhone: +919811100003" }] },
+      { _id: "ad-2", ...lead, externalId: "ad-2", name: "+91 98111 00004", handle: "+919811100004", city: "", messages: [{ id: "2", direction: "in", at, body: "Lead form\n\nPhone: +919811100004" }] },
+      { _id: "not-ad", ...lead, channel: "whatsapp", externalId: "not-ad", name: "Chat Person", handle: "+919811100005", city: "", messages: [] },
+    ] as never);
+
+    // Their work: the project, its client's name and content. Nothing of other clients.
+    expect((await as("GET", "/projects")).json().map((p: { id: string }) => p.id)).toEqual([project.id]);
+    expect((await as("GET", "/companies")).json()).toMatchObject([{ id: co.id, name: "Perf Brand" }]);
+    expect((await as("GET", `/companies/${elsewhere.id}`)).statusCode).toBe(404);
+    expect((await as("PATCH", `/content/${post.id}`, { status: "ready" })).json().status).toBe("ready");
+    for (const url of ["/deals", "/contacts", "/quotes", "/conversations", "/invoices", "/expenses", "/freelancers"]) expect((await as("GET", url)).json(), url).toEqual([]);
+    expect((await as("GET", "/finance-settings")).json().packages).toEqual([]);
+
+    // Leads from ads, with their campaign and how they ended.
+    const ads = (await as("GET", "/ad-leads")).json();
+    const ours = (ads.enquiries as { id: string }[]).filter((x) => ["ad-1", "ad-2", "not-ad"].includes(x.id)).sort((a, b) => a.id.localeCompare(b.id));
+    expect(ours).toMatchObject([{ id: "ad-1", name: "Asha", from: "campaign Diwali, reels, ad Two", status: "converted", outcome: "won" }, { id: "ad-2", name: "Name not given", status: "new" }]);
+    expect(ads.leads).toContainEqual({ channel: "facebook", business: "marketing", at: deal.createdAt, outcome: "won" });
+    for (const role of ["crew", "sales"]) {
+      await call("POST", "/members", { email: `ads-${role}@gmail.com`, role });
+      expect((await call("GET", "/ad-leads", undefined, `ok:ads-${role}@gmail.com`)).statusCode).toBe(403);
+    }
+
+    // Meetings only with clients they work on.
+    const meet = { title: "Call", start: new Date(Date.now() + 86400_000).toISOString(), minutes: 30, guests: ["a@example.com"] };
+    expect((await as("POST", "/meetings", { ...meet, companyId: elsewhere.id })).statusCode).toBe(403);
+    expect((await as("POST", "/meetings", { ...meet, dealId: "someone-elses" })).statusCode).toBe(403);
+
+    // Every address that can be read, one by one: no amount, phone number, document or client link comes back.
+    const source = readFileSync(new URL("./app.ts", import.meta.url), "utf8");
+    const urls = [...source.matchAll(/app\.get(?:<[^(]*>)?\("([^"]+)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/public/") && !u.endsWith("/webhook") && !u.endsWith("/callback"));
+    for (const [, name] of source.matchAll(/records\("([\w-]+)"/g)) urls.push(`/${name}`, `/${name}/:id`);
+    const ids: Record<string, string> = { companies: co.id, projects: project.id, deals: deal.id, content: post.id, freelancers: f.id };
+    expect(urls.length).toBeGreaterThan(30);
+    for (const url of urls) {
+      const body = (await as("GET", url.replace(/:\w+/g, ids[url.split("/")[1]!] ?? "x"))).body;
+      expect(body, url).not.toMatch(/7654000|98111 ?0000|SECRET|secret@|29AAPFP7781K1ZD/);
+      expect(body, url).not.toContain(link.token);
+    }
+    await deps.db.collection<{ _id: string }>("conversations").deleteMany({ _id: { $in: ["ad-1", "ad-2", "not-ad"] } });
+    await call("DELETE", `/members/${me}`); // the next test counts on one marketer
+  }, 60_000);
+
   it("gives performance marketers their own work, and checklist tasks to the right role", async () => {
     const pm = (await call("POST", "/members", { email: "perf1@gmail.com", role: "marketer" })).json();
     const mine = (await call("POST", "/companies", { name: "Retainer Client", ownerId: "sr", business: "marketing" })).json();
     const other = (await call("POST", "/companies", { name: "Another Client", ownerId: "sr", business: "marketing" })).json();
     await call("PATCH", `/members/${(await call("GET", "/members")).json().find((m: { email: string }) => m.email === "perf-post@gmail.com").id}`, { role: "crew" }); // one marketer, so the pick below is theirs
 
-    // The performance marketer sees every client and lead, but can't change leads.
+    // The performance marketer sees no client they don't work on, and can't add leads.
     const seen = (await call("GET", "/companies", undefined, "ok:perf1@gmail.com")).json().map((c: { id: string }) => c.id);
-    expect(seen).toEqual(expect.arrayContaining([mine.id, other.id]));
+    for (const id of [mine.id, other.id]) expect(seen).not.toContain(id);
     expect((await call("POST", "/deals", { title: "x", companyId: mine.id, valuePaise: 1, closeAt: "2026-12-01T00:00:00+05:30", ownerId: pm.id, channel: "web" }, "ok:perf1@gmail.com")).statusCode).toBe(403);
 
     // A confirmed marketing lead: "Campaign setup" goes to the marketer; editors never see tasks, so the creatives stay with the manager.

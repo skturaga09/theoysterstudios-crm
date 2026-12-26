@@ -2,7 +2,7 @@ import { CHANNEL_MONOGRAM, stageIn } from "@pinnacle/shared";
 import { useTheme, type CommandGroup } from "@pinnacle/ui";
 import { BookOpen, Building2, CheckSquare, Contrast, FileText, KanbanSquare, MessageSquare, Palette, Phone, Plus, User } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useCrm, useIsEditor, useIsPm } from "../data/store";
+import { useAccess, useCrm, useIsEditor, useIsMarketer, useIsPm } from "../data/store";
 import { useUi } from "../lib/ui-store";
 import { useNav } from "./nav";
 
@@ -12,7 +12,8 @@ export function useCommandGroups(): CommandGroup[] {
   const s = useCrm();
   const nav = useNav();
   const editor = useIsEditor();
-  const pm = useIsPm();
+  const noSettings = [useIsPm(), useIsMarketer()].some(Boolean);
+  const noSales = useAccess("sales") === "none";
   const go = (to: string) => navigate(to);
   const coName = (id?: string) => s.companies.find((c) => c.id === id)?.name ?? "";
   const theme = { id: "a-theme", label: "Toggle theme", icon: <Contrast strokeWidth={1.5} />, onSelect: () => useTheme.getState().toggle() };
@@ -29,18 +30,20 @@ export function useCommandGroups(): CommandGroup[] {
           onSelect: () => go(n.to),
         })),
         { id: "nav-playbook", label: "Playbook", icon: <BookOpen strokeWidth={1.5} />, onSelect: () => go("/settings/playbook") },
-        ...(pm ? [] : [{ id: "nav-team", label: "Team & access", icon: <User strokeWidth={1.5} />, onSelect: () => go("/settings/team") }]),
+        ...(noSettings ? [] : [{ id: "nav-team", label: "Team & access", icon: <User strokeWidth={1.5} />, onSelect: () => go("/settings/team") }]),
         { id: "nav-styleguide", label: "Styleguide", icon: <Palette strokeWidth={1.5} />, onSelect: () => go("/styleguide") },
       ],
     },
     {
       heading: "Actions",
       items: [
+        ...(noSales ? [] : [
         { id: "a-deal", label: "New lead", icon: <Plus strokeWidth={1.5} />, hint: "C", onSelect: () => useUi.getState().openComposer("deal") },
         { id: "a-call", label: "Log call", icon: <Phone strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("call") },
         { id: "a-company", label: "New client", icon: <Building2 strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("company") },
         { id: "a-contact", label: "New contact", icon: <User strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("contact") },
         { id: "a-invoice", label: "New invoice", icon: <FileText strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("invoice") },
+        ]),
         { id: "a-task", label: "Add task", icon: <CheckSquare strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("task") },
         theme,
       ],

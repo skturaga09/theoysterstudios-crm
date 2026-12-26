@@ -11,7 +11,8 @@ import { GrowthReports } from "./growth";
 import { isOpen, sum } from "../../data/derive";
 import { probabilityOf, runFor } from "../../data/pipeline";
 import { ME_ID, REVENUE } from "../../data/seed";
-import { useCrm } from "../../data/store";
+import { useCrm, useIsMarketer } from "../../data/store";
+import { LeadSources } from "../ads";
 import type { Invoice } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 
@@ -45,7 +46,12 @@ function collectedByMonth(invoices: Invoice[], months: number) {
   });
 }
 
+/** Performance marketers see lead sources without amounts; everyone else the studio's reports. */
 export function ReportsRoute() {
+  return useIsMarketer() ? <LeadSources /> : <StudioReports />;
+}
+
+function StudioReports() {
   const s = useCrm();
   // Win/loss numbers count the lost leads the rest of the CRM hides.
   const allDeals = useMemo(() => [...s.deals, ...s.lostDeals], [s.deals, s.lostDeals]);

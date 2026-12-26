@@ -10,7 +10,7 @@ import { DealStage } from "../../components/deal/deal-stage";
 import { EmptyState } from "../../components/empty-state";
 import { closingThisMonth, countWord, invoiceStatus, invoiceTotals, pipelineMetrics, plural, sum, taskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { memberName, useCrm, useIsPm, useMe } from "../../data/store";
+import { memberName, useCrm, useIsMarketer, useIsPm, useMe } from "../../data/store";
 import { useContentItems } from "../../data/content";
 import { PaymentsDue } from "../../components/payments-due";
 import type { Conversation } from "../../data/types";
@@ -52,7 +52,8 @@ function useSummary() {
 export function HomeRoute() {
   const me = useMe();
   // Crew have no leads or sales numbers: their home is their work.
-  if (accessOf(me.role, "sales") === "none") return <Navigate to="/tasks" replace />;
+  const marketer = useIsMarketer();
+  if (accessOf(me.role, "sales") === "none" && !marketer) return <Navigate to="/tasks" replace />;
   return <SalesHome />;
 }
 
@@ -60,8 +61,9 @@ function SalesHome() {
   const me = useMe();
   const deals = useCrm((s) => s.deals);
   const pm = useIsPm();
+  const marketer = useIsMarketer();
   const sales = useSummary();
-  const summary = pm ? "This week's functions, late work, videos waiting for approval and payments due, across every project." : sales;
+  const summary = pm ? "This week's functions, late work, videos waiting for approval and payments due, across every project." : marketer ? "Your tasks, the posts coming up for your clients, and leads from ads." : sales;
   const firstView = useOncePerSession("pinnacle.home.countup");
   const pipelines = useCrm((s) => s.pipelines);
   const m = pipelineMetrics(deals, pipelines);
@@ -107,13 +109,13 @@ function SalesHome() {
 
       <TodayRail />
 
-      {!pm && <motion.div {...r()}>
+      {!pm && !marketer && <motion.div {...r()}>
         <Ledger cells={ledger} countUp={firstView} />
       </motion.div>}
 
       <ThisWeek />
 
-      {pm ? <ManagerWork /> : (<>
+      {pm ? <ManagerWork /> : marketer ? <MarketerWork /> : (<>
       <motion.section {...r()} className={tile}>
         <LeadFollowUps />
       </motion.section>
@@ -138,20 +140,49 @@ function SalesHome() {
   );
 }
 
+/** One line of a home list, opening where the work is. */
+const WorkRow = ({ to, title, sub }: { to: string; title: string; sub: string }) => (
+  <li className="border-b border-line">
+    <Link to={to} className="block py-2 leading-tight hover:bg-hover">
+      <span className="t-dense block truncate font-medium">{title}</span>
+      <span className="block truncate fs-11.5 text-ink-3">{sub}</span>
+    </Link>
+  </li>
+);
+
+/** The performance marketer's home: their open tasks and their clients' posts still to go out. */
+function MarketerWork() {
+  const s = useCrm();
+  const tasks = s.tasks.filter((t) => t.assigneeId === ME_ID && !t.done).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const posts = useContentItems().filter((c) => c.status !== "published" && c.publishDate).sort((a, b) => a.publishDate!.localeCompare(b.publishDate!));
+  const client = (id?: string) => s.companies.find((c) => c.id === id)?.name;
+  return (
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <section className={tile}>
+        <SectionHead title="My tasks" meta={tasks.length} to="/tasks" linkLabel="Tasks" />
+        <ul className="m-0 list-none border-t border-line p-0">
+          {tasks.slice(0, 8).map((t) => <WorkRow key={t.id} to={t.projectId ? `/projects/${t.projectId}` : "/tasks"} title={t.title} sub={[client(t.companyId), `due ${fmtDay(t.dueAt)}`].filter(Boolean).join(" · ")} />)}
+          {!tasks.length && <li className="t-meta py-3 text-ink-3">No open tasks.</li>}
+        </ul>
+      </section>
+      <section className={tile}>
+        <SectionHead title="Posts to publish" meta={posts.length} to="/marketing" linkLabel="Marketing clients" />
+        <ul className="m-0 list-none border-t border-line p-0">
+          {posts.slice(0, 8).map((c) => <WorkRow key={c.id} to={`/marketing/${c.companyId}?tab=content`} title={c.title} sub={[client(c.companyId), `publish ${fmtDay(c.publishDate!)}`].filter(Boolean).join(" · ")} />)}
+          {!posts.length && <li className="t-meta py-3 text-ink-3">No posts are scheduled.</li>}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
 /** The project manager's home: what's late, what's waiting for approval and which payments are due (no sales figures). */
 function ManagerWork() {
   const s = useCrm();
   const late = s.tasks.filter((t) => taskGroup(t) === "overdue").sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   const videos = useContentItems().filter((c) => c.postNo && c.status === "approval").sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
   const client = (id?: string) => s.companies.find((c) => c.id === id)?.name;
-  const row = (key: string, to: string, title: string, sub: string) => (
-    <li key={key} className="border-b border-line">
-      <Link to={to} className="block py-2 leading-tight hover:bg-hover">
-        <span className="t-dense block truncate font-medium">{title}</span>
-        <span className="block truncate fs-11.5 text-ink-3">{sub}</span>
-      </Link>
-    </li>
-  );
+  const row = (key: string, to: string, title: string, sub: string) => <WorkRow key={key} to={to} title={title} sub={sub} />;
   return (
     <>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

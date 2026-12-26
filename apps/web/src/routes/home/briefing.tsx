@@ -36,7 +36,9 @@ export function NextUp() {
   const today = istDay(new Date());
   const company = (id?: string) => s.companies.find((c) => c.id === id)?.name;
   const late = s.deals.filter((d) => d.ownerId === ME_ID && d.nextFollowUpAt && d.stage !== "won" && d.stage !== "lost" && istDay(d.nextFollowUpAt) < today).sort((a, b) => a.nextFollowUpAt!.localeCompare(b.nextFollowUpAt!))[0];
-  const canReply = useAccess("sales") !== "view";
+  const sales = useAccess("sales");
+  const canReply = sales === "edit" || sales === "own";
+  const noSales = sales === "none";
   const quote = s.conversations.filter((c) => canReply && c.unread && !c.dealId && c.extracted?.intent === "quote").sort((a, b) => a.lastMessageAt.localeCompare(b.lastMessageAt))[0];
   const mine = s.tasks.filter((t) => t.assigneeId === ME_ID && !t.done).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   const lateTask = mine.find((t) => taskGroup(t) === "overdue");
@@ -61,8 +63,8 @@ export function NextUp() {
       ) : (
         <>
           <p className="m-0 mt-3 font-serif fs-30 leading-tight">You're all caught up.</p>
-          <p className="m-0 mt-1 fs-12.5 text-white/85">No overdue follow-ups, unanswered quotes or late tasks. A good moment to chase a proposal.</p>
-          <Link to="/pipeline" className="mt-auto inline-flex self-start rounded-full bg-white/20 px-3 py-1 fs-12 font-medium hover:bg-white/30">Open pipeline →</Link>
+          <p className="m-0 mt-1 fs-12.5 text-white/85">{noSales ? "No late tasks, and nothing else due today." : "No overdue follow-ups, unanswered quotes or late tasks. A good moment to chase a proposal."}</p>
+          <Link to={noSales ? "/tasks" : "/pipeline"} className="mt-auto inline-flex self-start rounded-full bg-white/20 px-3 py-1 fs-12 font-medium hover:bg-white/30">{noSales ? "Open tasks" : "Open pipeline"} →</Link>
         </>
       )}
     </Tile>

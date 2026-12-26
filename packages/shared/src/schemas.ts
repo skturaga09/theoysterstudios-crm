@@ -96,6 +96,9 @@ export const UpdateCompanySchema = patchOf(CreateCompanySchema);
 /** What account managers (project managers) may change on a client: the workspace, not the sales record. */
 export const WORKSPACE_FIELDS = ["category", "accountStatus", "brandAssetsUrl", "subscription", "contentColumns", "contentOrder"] as const;
 
+/** What performance marketers see of a client: the brand and its content workspace, never billing, retainer or documents. */
+export const MARKETER_CLIENT_FIELDS = ["name", "business", "domain", "industry", "city", "tags", "photo", "ownerId", "clientSince", "lastActivityAt", "category", "accountStatus", "brandAssetsUrl", "contentColumns", "contentOrder"] as const;
+
 /** One piece of content on a marketing client's calendar. Table, calendar and kanban all read these. */
 const optionalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date").nullable().optional();
 const optionalUrl = z.string().trim().url("Enter a full web address, starting https://").max(2000).nullable().optional();

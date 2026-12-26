@@ -19,6 +19,7 @@ import {
   Inbox,
   KanbanSquare,
   Settings,
+  Target,
   Users,
   UsersRound,
   type LucideIcon,
@@ -28,8 +29,6 @@ export type CountKey = "inbox" | "pipeline" | "tasks" | "companies" | "marketing
 export type NavItem = { to: string; label: string; icon: LucideIcon; count?: CountKey; shortcut?: string; /** Hidden from roles with no access to it. */ area?: Area; /** Only roles that can change this area (e.g. expenses: owners and Finance). */ edit?: boolean; /** Owners / admins only. */ admin?: boolean; /** Only these roles. */ roles?: Role[] };
 export type NavSection = { label?: string; items: NavItem[] };
 
-/** The studio's reports and settings aren't the project manager's; their own alerts and the playbook are (see app-shell). */
-const NOT_PM: Role[] = ["admin", "sales", "finance", "marketer", "crew"];
 
 export const NAV: NavSection[] = [
   {
@@ -40,6 +39,7 @@ export const NAV: NavSection[] = [
       { to: "/calendar", label: "Calendar", icon: CalendarDays },
       { to: "/projects", label: "Projects", icon: FolderKanban },
       { to: "/tasks", label: "Tasks", icon: CheckSquare, count: "tasks" },
+      { to: "/ad-leads", label: "Ad leads", icon: Target, roles: ["marketer"] },
       { to: "/post", label: "Post production", icon: Clapperboard, roles: ["admin", "pm", "editor"] },
     ],
   },
@@ -60,10 +60,11 @@ export const NAV: NavSection[] = [
       { to: "/team", label: "Team & freelancers", icon: UsersRound, roles: ["admin", "pm", "finance"] },
       { to: "/expenses", label: "Expenses", icon: Receipt, area: "finance", edit: true },
       { to: "/profit", label: "Profit & loss", icon: TrendingUp, area: "finance", edit: true },
-      { to: "/reports", label: "Reports", icon: BarChart3, area: "sales", roles: NOT_PM },
+      { to: "/reports", label: "Reports", icon: BarChart3, roles: ["admin", "sales", "finance", "marketer"] },
       { to: "/lost", label: "Lost archive", icon: ArchiveRestore, admin: true },
-      { to: "/settings", label: "Settings", icon: Settings, roles: NOT_PM },
-      { to: "/settings/notifications", label: "My alerts", icon: Bell, roles: ["pm"] },
+      { to: "/settings", label: "Settings", icon: Settings, roles: ["admin", "sales", "finance", "crew"] },
+      // Project managers and performance marketers get their own alerts and the playbook, not the studio's settings (see app-shell).
+      { to: "/settings/notifications", label: "My alerts", icon: Bell, roles: ["pm", "marketer"] },
     ],
   },
 ];

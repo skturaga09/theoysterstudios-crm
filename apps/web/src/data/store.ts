@@ -545,6 +545,7 @@ export const useMe = () => {
 };
 export const useIsEditor = () => roleOf(useMe().role) === "editor";
 export const useIsPm = () => roleOf(useMe().role) === "pm";
+export const useIsMarketer = () => roleOf(useMe().role) === "marketer";
 /** What my role may do in an area (the API enforces the same table). */
 export const useAccess = (area: Area) => accessOf(useMe().role, area);
 /** Only roles with full access to leads and clients hand them to someone else. */
@@ -562,8 +563,10 @@ export const canEditNow = (ownerId?: string) => {
   return a === "edit" || (a === "own" && ownerId === me!.id);
 };
 /** Default owner for new work: me, unless I'm the support login — then the first teammate. */
-/** Who leads, clients and tasks can be given to: everyone but editors, who see only Post production. Keeps whoever holds it now. */
+/** Who tasks and projects can be given to: everyone but editors, who see only Post production. Keeps whoever holds it now. */
 export const assignable = (members: Member[], current?: string) => members.filter((m) => roleOf(m.role) !== "editor" || m.id === current);
+/** Who leads, clients and chats can be given to: only people whose role sees them, or they would be lost from view. */
+export const leadOwners = (members: Member[], current?: string) => members.filter((m) => accessOf(m.role, "sales") !== "none" || m.id === current);
 export const defaultOwnerId = () => {
   const { members } = useCrm.getState();
   return members.some((m) => m.id === ME_ID) ? ME_ID : (members[0]?.id ?? ME_ID);

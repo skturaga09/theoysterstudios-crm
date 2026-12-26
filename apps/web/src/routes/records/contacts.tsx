@@ -8,7 +8,7 @@ import { BulkButton, DataTable } from "../../components/data-table";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
 import { ME_ID } from "../../data/seed";
-import { assignable, useCrm, useCanAssign } from "../../data/store";
+import { leadOwners, useCrm, useCanAssign } from "../../data/store";
 import type { Contact } from "../../data/types";
 import { api, save } from "../../lib/api";
 import { DealStage } from "../../components/deal/deal-stage";
@@ -99,7 +99,7 @@ export function ContactsRoute() {
             <Menu>
               <MenuTrigger asChild><BulkButton>Assign <ChevronDown size={13} strokeWidth={1.5} /></BulkButton></MenuTrigger>
               <MenuContent>
-                {assignable(s.members).map((m) => (
+                {leadOwners(s.members).map((m) => (
                   <MenuItem
                     key={m.id}
                     onSelect={() => {

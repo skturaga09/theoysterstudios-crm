@@ -72,7 +72,7 @@ export const ROLE_HELP: Record<Role, string> = {
   pm: "Runs projects, crews and post production; sees all leads and clients, and each project's invoices and payments. No profit, salaries, settings or integrations.",
   finance: "Invoices, payments and credit notes; sees leads, clients and projects.",
   editor: "Post production only: the videos given to them. No leads, clients, projects or money.",
-  marketer: "Ads and campaigns: their tasks, the clients they work on and their content; sees leads, Inbox and reports.",
+  marketer: "Ads and campaigns: their projects and tasks, their clients' content, leads from ads and lead sources. No pipeline, amounts, phone numbers or settings.",
   crew: "Only the projects they're on and their own tasks.",
 };
 /** Old role names, from before the five roles. */
@@ -99,7 +99,7 @@ export const ACCESS: Record<Role, Record<Area, Access>> = {
   pm: { sales: "view", projects: "edit", finance: "view" },
   finance: { sales: "view", projects: "view", finance: "edit" },
   editor: { sales: "none", projects: "none", finance: "none" }, // Post production only (the API lets them reach nothing else)
-  marketer: { sales: "view", projects: "own", finance: "none" },
+  marketer: { sales: "none", projects: "own", finance: "none" }, // plus GET /ad-leads
   crew: { sales: "none", projects: "own", finance: "none" },
 };
 export const accessOf = (role: string, area: Area): Access => ACCESS[roleOf(role)][area];

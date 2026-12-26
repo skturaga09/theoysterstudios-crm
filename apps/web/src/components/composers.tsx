@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 import { Link } from "react-router";
 import { ME_ID } from "../data/seed";
 import { AmountInput } from "./amount-input";
-import { assignable, defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign, useMe } from "../data/store";
+import { assignable, leadOwners, defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign, useMe } from "../data/store";
 import type { Company, Contact, Deal, Invoice } from "../data/types";
 import { api, save } from "../lib/api";
 import { useUi } from "../lib/ui-store";
@@ -157,7 +157,7 @@ function NewDealForm({ stage, business: initialBusiness, onDone }: { stage?: str
       </div>
       <Field label="Assigned to">
         <Select value={owner} onChange={(e) => setOwner(e.target.value)} disabled={!isManager} title={isManager ? undefined : "Only admins can assign to someone else"}>
-          {assignable(s.members, owner).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {leadOwners(s.members, owner).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </Select>
       </Field>
       <Field label="Requirements">
@@ -662,7 +662,7 @@ function NewCompanyForm({ onDone }: { onDone: () => void }) {
         <Field label="Industry"><Input value={f.industry} onChange={set("industry")} placeholder="Hospitality" /></Field>
         <Field label="Owner">
           <Select value={owner} onChange={(e) => setOwner(e.target.value)} disabled={!isManager} title={isManager ? undefined : "Only admins can assign to someone else"}>
-            {assignable(s.members, owner).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {leadOwners(s.members, owner).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </Select>
         </Field>
       </div>
@@ -737,7 +737,7 @@ function NewContactForm({ onDone }: { onDone: () => void }) {
       </div>
       <Field label="Owner">
         <Select value={owner} onChange={(e) => setOwner(e.target.value)} disabled={!isManager} title={isManager ? undefined : "Only admins can assign to someone else"}>
-          {assignable(s.members, owner).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {leadOwners(s.members, owner).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </Select>
       </Field>
       {error && <p role="alert" className="t-meta m-0 text-risk">{error}</p>}

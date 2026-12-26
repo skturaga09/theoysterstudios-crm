@@ -22,7 +22,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { invoiceStatus, invoiceTotals } from "../../data/derive";
 import { probabilityOf } from "../../data/pipeline";
-import { assignable, useCanEdit, useCrm, useAccess } from "../../data/store";
+import { leadOwners, useCanEdit, useCrm, useAccess } from "../../data/store";
 import { DealPayments, DealQuotes } from "./deal-money";
 import type { Deal } from "../../data/types";
 import { changeStage } from "../../lib/actions";
@@ -128,7 +128,7 @@ export function DealProperties({ deal }: { deal: Deal }) {
             toast(`Owner changed to ${s.members.find((m) => m.id === e.target.value)?.name}`);
           }}
         >
-          {assignable(s.members, deal.ownerId).map((m) => (
+          {leadOwners(s.members, deal.ownerId).map((m) => (
             <option key={m.id} value={m.id}>{m.name}</option>
           ))}
         </Select>

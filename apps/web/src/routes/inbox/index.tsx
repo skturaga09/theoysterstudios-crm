@@ -19,7 +19,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ME_ID } from "../../data/seed";
-import { assignable, defaultOwnerId, useAccess, useCrm, useCanAssign } from "../../data/store";
+import { leadOwners, defaultOwnerId, useAccess, useCrm, useCanAssign } from "../../data/store";
 import type { Conversation } from "../../data/types";
 import { IS_DEMO } from "../../lib/demo";
 import { AmountInput } from "../../components/amount-input";
@@ -295,7 +295,7 @@ function Thread({ c }: { c: Conversation }) {
               </Button>
             </MenuTrigger>
             <MenuContent align="end">
-              {assignable(s.members, c.assigneeId).map((m) => (
+              {leadOwners(s.members, c.assigneeId).map((m) => (
                 <MenuItem key={m.id} checked={c.assigneeId === m.id} onSelect={() => { s.assign(c.id, m.id); toast(`Assigned to ${m.name}`); }}>
                   {m.name}
                 </MenuItem>
@@ -351,7 +351,7 @@ function Thread({ c }: { c: Conversation }) {
             <label className="flex flex-col gap-1">
               <span className="fs-11.5 text-ink-3">Owner</span>
               <Select value={draft.ownerId} disabled={!isManager} onChange={(e) => setDraft({ ...draft, ownerId: e.target.value })} className="[&_select]:h-8">
-                {assignable(s.members, draft.ownerId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                {leadOwners(s.members, draft.ownerId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </Select>
             </label>
           </div>

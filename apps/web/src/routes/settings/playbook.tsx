@@ -108,7 +108,7 @@ const DAYS: Record<Role, { label: string; day: Day }> = {
   marketer: {
     label: "Performance marketer",
     day: {
-      morning: [<>Open <L to="/tasks">Tasks</L>, My work, then check new Lead Ads leads in the <L to="/inbox">Inbox</L>.</>],
+      morning: [<>Open <L to="/tasks">Tasks</L>, My work, then see who enquired on <L to="/ad-leads">Ad leads</L>.</>],
       during: [
         "Set the campaign you're working on to In progress; mark launches Under review for approval.",
         <>Keep each client's <L to="/marketing">content calendar</L> current: what's ready to publish and when.</>,

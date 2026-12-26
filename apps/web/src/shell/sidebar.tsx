@@ -7,7 +7,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useId } from "react";
 import { NavLink } from "react-router";
 import { invoiceStatus, isMarketingClient, isOpen, onMarketingBoard, taskGroup } from "../data/derive";
-import { useCrm, useIsEditor, useIsPm, useMe } from "../data/store";
+import { useCrm, useIsEditor, useIsMarketer, useIsPm, useMe } from "../data/store";
 import { auth } from "../lib/firebase";
 import { SIGNAL_COUNT, useNav, type CountKey } from "./nav";
 
@@ -34,7 +34,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const me = useMe();
   const studioName = useCrm((s) => s.workspace.studioName);
   const channels = useCrm((s) => s.channels);
-  const hideChannels = [useIsEditor(), useIsPm()].some(Boolean);
+  const hideChannels = [useIsEditor(), useIsPm(), useIsMarketer()].some(Boolean);
   const counts = useCounts();
   const nav = useNav();
   // The phone drawer is a second sidebar; its highlight glides on its own.

@@ -24,6 +24,7 @@ const routes: RouteObject[] = [
       { path: "deals/:id", lazy: async () => ({ Component: (await import("./routes/deal/index")).DealRoute }) },
       { path: "tasks", lazy: async () => ({ Component: (await import("./routes/tasks/index")).TasksRoute }) },
       { path: "post", lazy: async () => ({ Component: (await import("./routes/post/index")).PostProductionRoute }) },
+      { path: "ad-leads", lazy: async () => ({ Component: (await import("./routes/ads/index")).AdLeadsRoute }) },
       { path: "calendar", lazy: async () => ({ Component: (await import("./routes/calendar/index")).CalendarRoute }) },
       { path: "projects", lazy: async () => ({ Component: (await import("./routes/projects/index")).ProjectsRoute }) },
       { path: "projects/:id", lazy: async () => ({ Component: (await import("./routes/projects/index")).ProjectRoute }) },

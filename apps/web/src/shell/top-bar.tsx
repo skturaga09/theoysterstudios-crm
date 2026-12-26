@@ -21,7 +21,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         className="flex h-[34px] w-full max-w-[380px] items-center gap-2 rounded-control bg-sunken px-3 text-left t-dense text-ink-3 transition-colors duration-150 hover:text-ink-2"
       >
         <Search size={15} strokeWidth={1.5} aria-hidden />
-        <span className="flex-1 truncate">{editor ? "Search or jump to…" : "Search deals, people, conversations…"}</span>
+        <span className="flex-1 truncate">{editor || sales === "none" ? "Search or jump to…" : "Search deals, people, conversations…"}</span>
         <Kbd className="hidden sm:inline-flex">{isMac ? "⌘K" : "Ctrl K"}</Kbd>
       </button>
       <div className="ml-auto flex items-center gap-2">
