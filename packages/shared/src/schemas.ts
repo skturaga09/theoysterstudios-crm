@@ -3,7 +3,7 @@
  * web bundle doesn't ship zod until forms need it (M1+).
  */
 import { z } from "zod";
-import { ACCOUNT_STATUSES, CLIENT_CATEGORIES, CONTENT_STATUSES, CONTENT_TYPES, PAYMENT_STATUSES, APPROVALS, EXPENSE_CATEGORIES, BUSINESSES, CHANNELS, DELIVERABLE_STATUSES, HEALTHS, LEAD_STATUSES, NOTIFICATION_KINDS, PRIORITIES, PROJECT_STATUSES, ROLES, TASK_STATUSES } from "./domain";
+import { ACCOUNT_STATUSES, CLIENT_CATEGORIES, COLUMN_TYPES, CONTENT_STATUSES, CONTENT_TYPES, PAYMENT_STATUSES, APPROVALS, EXPENSE_CATEGORIES, BUSINESSES, CHANNELS, DELIVERABLE_STATUSES, HEALTHS, LEAD_STATUSES, NOTIFICATION_KINDS, PRIORITIES, PROJECT_STATUSES, ROLES, TASK_STATUSES } from "./domain";
 import { gstState, GSTIN_RE } from "./gst";
 
 /** A stage id from the deal's business pipeline (checked against it by the API). */
@@ -89,7 +89,7 @@ export const CreateCompanySchema = z.object({
     })
     .optional(),
   /** The content table's own columns for this client, and the order of every column (built-in keys and ids). */
-  contentColumns: z.array(z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1, "Name the column").max(40) })).max(15).optional(),
+  contentColumns: z.array(z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1, "Name the column").max(40), type: z.enum(COLUMN_TYPES).optional() })).max(15).optional(),
   contentOrder: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
 });
 export const UpdateCompanySchema = patchOf(CreateCompanySchema);

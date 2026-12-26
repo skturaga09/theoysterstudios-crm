@@ -1,4 +1,4 @@
-import type { AccountStatus, PaymentStatus, LeadStatus, ExpenseCategory, ScheduleItem, Approval, Business, Channel, DeliverableStatus, Health, Paise, Priority, ProjectStatus, Role, Stage, TaskStatus } from "@pinnacle/shared";
+import type { AccountStatus, ColumnType, PaymentStatus, LeadStatus, ExpenseCategory, ScheduleItem, Approval, Business, Channel, DeliverableStatus, Health, Paise, Priority, ProjectStatus, Role, Stage, TaskStatus } from "@pinnacle/shared";
 
 export type ID = string;
 export type ISO = string;
@@ -40,7 +40,7 @@ export type Company = {
   accountStatus?: AccountStatus;
   brandAssetsUrl?: string;
   subscription?: { plan: "monthly" | "quarterly"; services: string[]; startDate?: string; renewalDate?: string; retainerPaise?: number; paymentStatus: PaymentStatus; autoInvoice?: boolean };
-  contentColumns?: { id: string; label: string }[];
+  contentColumns?: { id: string; label: string; type?: ColumnType }[];
   contentOrder?: string[];
 };
 

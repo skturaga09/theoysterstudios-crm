@@ -9,7 +9,7 @@ import { PreviewLink } from "../../components/task-links";
 import { addContent, refreshContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
 import { useAccess, useCrm, useIsEditor } from "../../data/store";
 import { useCreateAction } from "../../lib/hooks";
-import { STATUS_STYLE } from "../marketing/content";
+import { FullText, noTipOnFocus, STATUS_STYLE } from "../marketing/content";
 
 type LinkKey = "rawUrl" | "scriptUrl" | "referenceUrl" | "driveUrl";
 const LINKS: { key: LinkKey; label: string }[] = [
@@ -128,11 +128,11 @@ export function PostProductionRoute() {
                     <td className="max-w-[130px] truncate px-1.5 py-1.5 fs-12.5" title={clientName(c)}>{clientName(c)}</td>
                     <td className="px-1 py-1">
                       {canRun ? (
-                        <input key={c.title} aria-label={`Title of ${c.postNo}`} defaultValue={c.title} className={cn(cell, "w-full font-medium")} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => {
+                        <FullText text={c.title}><input key={c.title} onFocus={noTipOnFocus} aria-label={`Title of ${c.postNo}`} defaultValue={c.title} className={cn(cell, "w-full font-medium")} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onBlur={(e) => {
                           const v = e.target.value.trim();
                           if (!v) return void (e.target.value = c.title);
                           if (v !== c.title) updateContent(c.id, { title: v });
-                        }} />
+                        }} /></FullText>
                       ) : <span className="px-1 fs-13 font-medium">{c.title}</span>}
                     </td>
                     {canRun && (

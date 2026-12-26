@@ -561,7 +561,7 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
   still "YYYY-MM-DD" to the code (`toDmy` / `fromDmy`, tested).
 - **Content calendar:** one month's plan at a time (month picker per client, like "Jeevaa November"; a post's
   `month` follows its publish date); Enter moves to the same column in the next row and starts a new row at the
-  end; "+ Column" adds the client's own columns (rename / remove from the heading; values on each post);
+  end; "+ Column" adds the client's own columns (text, date, number or link; rename, change type or remove from the heading; values on each post, stored as text);
   columns drag into any order (`contentOrder`) and rows drag into place (`position`).
 - **Google Meet in the pipeline:** booking a Meet makes it the lead's next follow-up (the given lead or the
   client's open one) and the pipeline shows "Google Meet · date" with a join link.

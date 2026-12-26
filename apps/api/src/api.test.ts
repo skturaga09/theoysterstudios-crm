@@ -758,7 +758,8 @@ describe("api", () => {
     expect((await call("PATCH", `/content/${c.id}`, { status: "approval", publishDate: null }, "ok:am1@gmail.com")).json()).toMatchObject({ status: "approval" });
     // Monthly plans, the client's own columns and the dragged order are kept.
     expect((await call("PATCH", `/content/${c.id}`, { month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } }, "ok:am1@gmail.com")).json()).toMatchObject({ month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } });
-    expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-hook", label: "Hook" }], contentOrder: ["title", "col-hook", "status"] }, "ok:am1@gmail.com")).json()).toMatchObject({ contentColumns: [{ id: "col-hook", label: "Hook" }] });
+    expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-hook", label: "Hook" }, { id: "col-due", label: "Due", type: "date" }], contentOrder: ["title", "col-hook", "status"] }, "ok:am1@gmail.com")).json()).toMatchObject({ contentColumns: [{ id: "col-hook", label: "Hook" }, { id: "col-due", label: "Due", type: "date" }] });
+    expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-x", label: "X", type: "colour" }] })).statusCode).toBe(400);
     expect((await call("GET", `/content?companyId=${co.id}`)).json()[0].publishDate).toBeUndefined();
     expect((await call("POST", "/content", { companyId: co.id, title: "x", status: "Trail" })).statusCode).toBe(400);
     expect((await call("POST", "/content", { companyId: "nope", title: "x" })).statusCode).toBe(422);

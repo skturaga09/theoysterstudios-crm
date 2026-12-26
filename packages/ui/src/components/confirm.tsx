@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { Button } from "./button";
 import { Input } from "./input";
+import { Select } from "./select";
 
 type Ask = { title: string; body: ReactNode; confirm: string; resolve: (ok: boolean) => void };
 const useConfirm = create<{ ask?: Ask }>(() => ({}));
@@ -44,12 +45,16 @@ export function Confirmer() {
   );
 }
 
-type AskText = { title: string; label: string; value?: string; placeholder?: string; hint?: ReactNode; maxLength?: number; confirm: string; resolve: (text: string | undefined) => void };
+type AskText = { title: string; label: string; value?: string; placeholder?: string; hint?: ReactNode; maxLength?: number; confirm: string; choice?: Choice; resolve: (a: { text: string; choice: string } | undefined) => void };
+type Choice = { label: string; value: string; options: Record<string, string> };
 const useAskText = create<{ ask?: AskText }>(() => ({}));
 
 /** Asks for a short piece of text (e.g. a column name) in our own dialog. Resolves the trimmed text, or undefined on Cancel. */
-export const textDialog = (o: Omit<AskText, "resolve">) =>
-  new Promise<string | undefined>((resolve) => {
+export const textDialog = async (o: Omit<AskText, "resolve" | "choice">) => (await textChoiceDialog(o))?.text;
+
+/** The same dialog with one choice under the text (e.g. a column's name and its type). */
+export const textChoiceDialog = (o: Omit<AskText, "resolve">) =>
+  new Promise<{ text: string; choice: string } | undefined>((resolve) => {
     useAskText.getState().ask?.resolve(undefined);
     useAskText.setState({ ask: { ...o, resolve } });
   });
@@ -57,8 +62,8 @@ export const textDialog = (o: Omit<AskText, "resolve">) =>
 /** Mount once, next to <Confirmer />. */
 export function TextAsker() {
   const ask = useAskText((s) => s.ask);
-  const answer = (text: string | undefined) => {
-    ask?.resolve(text);
+  const answer: AskText["resolve"] = (a) => {
+    ask?.resolve(a);
     useAskText.setState({ ask: undefined });
   };
   return (
@@ -73,15 +78,24 @@ export function TextAsker() {
   );
 }
 
-function TextForm({ ask, answer }: { ask: AskText; answer: (text: string | undefined) => void }) {
+function TextForm({ ask, answer }: { ask: AskText; answer: AskText["resolve"] }) {
   const [text, setText] = useState(ask.value ?? "");
+  const [choice, setChoice] = useState(ask.choice?.value ?? "");
   return (
-    <form onSubmit={(e) => { e.preventDefault(); answer(text.trim()); }}>
+    <form onSubmit={(e) => { e.preventDefault(); answer({ text: text.trim(), choice }); }}>
       <D.Title className="m-0 fs-16 font-semibold text-ink">{ask.title}</D.Title>
       <label className="mt-3 block">
         <span className="t-meta mb-1 block text-ink-3">{ask.label}</span>
         <Input autoFocus value={text} placeholder={ask.placeholder} maxLength={ask.maxLength ?? 40} onChange={(e) => setText(e.target.value)} />
       </label>
+      {ask.choice && (
+        <label className="mt-3 block">
+          <span className="t-meta mb-1 block text-ink-3">{ask.choice.label}</span>
+          <Select value={choice} onChange={(e) => setChoice(e.target.value)}>
+            {Object.entries(ask.choice.options).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+        </label>
+      )}
       <D.Description asChild><div className="t-meta mt-1.5 text-ink-3">{ask.hint}</div></D.Description>
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" onClick={() => answer(undefined)}>Cancel</Button>

@@ -1,7 +1,7 @@
-import { CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, istDay, type ContentStatus } from "@pinnacle/shared";
-import { Button, cn, Input, Segmented, Select, Sheet, Textarea, textDialog, toast, confirmDialog } from "@pinnacle/ui";
+import { COLUMN_TYPE_LABEL, type ColumnType, CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, fromDmy, istDay, type ContentStatus } from "@pinnacle/shared";
+import { Button, cn, Input, Segmented, Select, Sheet, Textarea, textChoiceDialog, toast, Tooltip, confirmDialog } from "@pinnacle/ui";
 import { CalendarDays, ChevronLeft, ChevronRight, Columns3, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { addContent, monthOf, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
 import { useCrm } from "../../data/store";
 import type { Company } from "../../data/types";
@@ -20,6 +20,50 @@ export const STATUS_STYLE: Record<ContentStatus, string> = {
   published: "bg-ok text-white",
 };
 const url = /^https?:\/\/\S+$/;
+
+/** Shows a cell's whole text while the mouse is on it: long titles are cut off in the table. */
+export function FullText({ text, children }: { text?: string; children: ReactElement<{ onFocus?: (e: React.FocusEvent) => void }> }) {
+  return text ? <Tooltip content={text} className="max-w-[min(420px,90vw)] break-words whitespace-pre-wrap">{children}</Tooltip> : children;
+}
+/** On the cell inside FullText: hover only, so the old text doesn't hang over the cell while someone types in it. */
+export const noTipOnFocus = (e: React.FocusEvent) => e.preventDefault();
+
+/** What was typed into a column of this type, as it is saved; undefined when it doesn't fit. Empty always fits. */
+export const readColumn = (type: ColumnType, raw: string): string | undefined => {
+  const v = raw.trim();
+  if (!v || type === "text") return v;
+  if (type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : fromDmy(v);
+  if (type === "number") return Number.isFinite(Number(v.replace(/,/g, ""))) ? v : undefined;
+  return url.test(v) ? v : undefined;
+};
+const COLUMN_HELP: Record<ColumnType, string> = { text: "", date: "Type a date like 25/12/2026", number: "This column takes numbers only", link: "Paste a full link, starting https://" };
+
+/** One post's value in one of the client's own columns, edited as the column's type. */
+function ExtraField({ item: c, col, className, readOnly, ...rest }: { item: ContentItem; col: { id: string; label: string; type?: ColumnType }; className?: string; readOnly?: boolean; onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void; "data-cell"?: string }) {
+  const type = col.type ?? "text";
+  const v = c.extra?.[col.id] ?? "";
+  const save = (next: string) => {
+    if (next === v) return;
+    const { [col.id]: _, ...others } = c.extra ?? {};
+    updateContent(c.id, { extra: next ? { ...others, [col.id]: next } : others });
+  };
+  const label = `${col.label} of ${c.title}`;
+  // Text typed before the column became a date stays visible, as text, until it's changed to a date.
+  if (type === "date" && (!v || readColumn("date", v) === v)) return <Input {...rest} type="date" aria-label={label} disabled={readOnly} value={v} onChange={(e) => save(e.target.value)} className={cn(className, "font-mono")} />;
+  return (
+    <span className="flex items-center">
+      <FullText text={v}>
+        <Input {...rest} key={v} aria-label={label} readOnly={readOnly} inputMode={type === "number" ? "decimal" : undefined} placeholder={type === "link" ? "Paste link" : undefined} defaultValue={v} onFocus={noTipOnFocus} className={cn(className, type === "number" && "font-mono")} onBlur={(e) => {
+          if (e.target.value.trim() === v) return;
+          const next = readColumn(type, e.target.value);
+          if (next === undefined) { e.target.value = v; return void toast(COLUMN_HELP[type]); }
+          save(next);
+        }} />
+      </FullText>
+      {type === "link" && url.test(v) && <PreviewLink url={v} label={label} />}
+    </span>
+  );
+}
 
 /** Built-in columns of the content table, in their default order; the client's own columns follow. */
 const BUILT_IN = ["title", "person", "type", "shootDate", "publishDate", "status", "driveUrl", "caption"] as const;
@@ -116,13 +160,13 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
 
 /* ---------- Table: edit in place, like a spreadsheet ---------- */
 
-type Col = { key: string; label: string; custom?: boolean };
+type Col = { key: string; label: string; custom?: { id: string; label: string; type?: ColumnType } };
 
 function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew }: { company?: Company; items: ContentItem[]; canEdit: boolean; canDelete: boolean; onOpen: (id: string) => void; onAdd: (patch?: Partial<ContentItem>) => Promise<ContentItem | undefined>; onNew: () => Promise<void> }) {
   const head = "px-2 py-2 text-left font-mono fs-10.5 font-normal tracking-wide text-ink-3 uppercase whitespace-nowrap";
   const cell = "h-8 w-full rounded-control border border-transparent bg-transparent px-2 fs-12.5 hover:border-line focus:border-line-2 focus:bg-surface focus:outline-none disabled:hover:border-transparent";
   const custom = company?.contentColumns ?? [];
-  const known: Col[] = [...BUILT_IN.map((k) => ({ key: k, label: BUILT_IN_LABEL[k] })), ...custom.map((c) => ({ key: c.id, label: c.label, custom: true }))];
+  const known: Col[] = [...BUILT_IN.map((k) => ({ key: k, label: BUILT_IN_LABEL[k] })), ...custom.map((c) => ({ key: c.id, label: c.label, custom: c }))];
   const order = company?.contentOrder ?? [];
   const cols = [...order.map((k) => known.find((c) => c.key === k)).filter((c): c is Col => !!c), ...known.filter((c) => !order.includes(c.key))];
   const [dragRow, setDragRow] = useState<string>();
@@ -140,22 +184,14 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
     if (canEdit && (await onAdd())) focus(row + 1);
   };
   const text = (c: ContentItem, i: number, key: "title" | "person" | "caption", placeholder: string) => (
-    <input data-cell={`${i}:${key}`} key={`${c.id}-${key}-${c[key] ?? ""}`} aria-label={`${key} of ${c.title}`} disabled={!canEdit} defaultValue={c[key] ?? ""} placeholder={placeholder} className={cell} onKeyDown={(e) => void enter(e, i, key)} onBlur={(e) => {
+    <FullText text={c[key]}><input data-cell={`${i}:${key}`} key={`${c.id}-${key}-${c[key] ?? ""}`} aria-label={`${key} of ${c.title}`} readOnly={!canEdit} defaultValue={c[key] ?? ""} placeholder={placeholder} className={cell} onFocus={noTipOnFocus} onKeyDown={(e) => void enter(e, i, key)} onBlur={(e) => {
       const v = e.target.value.trim();
       if (key === "title" && !v) return void (e.target.value = c.title);
       if (v !== (c[key] ?? "")) updateContent(c.id, { [key]: v || undefined });
-    }} />
+    }} /></FullText>
   );
   const render = (col: Col, c: ContentItem, i: number) => {
-    if (col.custom) {
-      const v = c.extra?.[col.key] ?? "";
-      return <input data-cell={`${i}:${col.key}`} key={`${c.id}-${col.key}-${v}`} aria-label={`${col.label} of ${c.title}`} disabled={!canEdit} defaultValue={v} className={cell} onKeyDown={(e) => void enter(e, i, col.key)} onBlur={(e) => {
-        const next = e.target.value.trim();
-        if (next === v) return;
-        const { [col.key]: _, ...rest } = c.extra ?? {};
-        updateContent(c.id, { extra: next ? { ...rest, [col.key]: next } : rest });
-      }} />;
-    }
+    if (col.custom) return <ExtraField data-cell={`${i}:${col.key}`} item={c} col={col.custom} readOnly={!canEdit} className={cell} onKeyDown={(e) => void enter(e, i, col.key)} />;
     switch (col.key) {
       case "title": return text(c, i, "title", "Title");
       case "person": return text(c, i, "person", "—");
@@ -199,19 +235,21 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
   const addColumn = async () => {
     if (!company) return;
     if (custom.length >= 15) return toast("Up to 15 extra columns");
-    const label = await textDialog({ title: "Add a column", label: "Column name", placeholder: "e.g. Platform, Hook, Music", hint: "It's added to every month of this client's content.", confirm: "Add column" });
-    if (!label) return;
-    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label }] });
+    const a = await textChoiceDialog({ title: "Add a column", label: "Column name", placeholder: "e.g. Platform, Hook, Music", choice: { label: "Type", value: "text", options: COLUMN_TYPE_LABEL }, hint: "It's added to every month of this client's content.", confirm: "Add column" });
+    if (!a?.text) return;
+    void saveCompany(company, { contentColumns: [...custom, { id: `col-${Date.now().toString(36)}`, label: a.text, type: a.choice as ColumnType }] });
   };
   const editColumn = async (col: Col) => {
-    if (!company) return;
-    const label = await textDialog({ title: `Rename “${col.label}”`, label: "Column name", value: col.label, hint: "Clear the name to remove the column.", confirm: "Save" });
-    if (label === undefined || label === col.label) return;
+    if (!company || !col.custom) return;
+    const was = col.custom.type ?? "text";
+    const a = await textChoiceDialog({ title: `Edit “${col.label}”`, label: "Column name", value: col.label, choice: { label: "Type", value: was, options: COLUMN_TYPE_LABEL }, hint: "Changing the type keeps what's already typed. Clear the name to remove the column.", confirm: "Save" });
+    if (!a || (a.text === col.label && a.choice === was)) return;
+    const label = a.text;
     if (!label) {
       const sure = await confirmDialog({ title: `Remove the “${col.label}” column?`, body: "The column comes off every month of this client's content. What was typed in it stays saved, but out of sight.", confirm: "Remove column" });
       if (!sure) return;
     }
-    void saveCompany(company, { contentColumns: label ? custom.map((c) => (c.id === col.key ? { ...c, label } : c)) : custom.filter((c) => c.id !== col.key) });
+    void saveCompany(company, { contentColumns: label ? custom.map((c) => (c.id === col.key ? { ...c, label, type: a.choice as ColumnType } : c)) : custom.filter((c) => c.id !== col.key) });
   };
 
   return (
@@ -231,7 +269,7 @@ function ContentTable({ company, items, canEdit, canDelete, onOpen, onAdd, onNew
                 title={canDelete ? "Drag to move this column" : undefined}
                 className={cn(head, col.key === "title" && "min-w-[240px]", (col.key === "caption" || col.key === "person" || col.custom) && "min-w-[150px]", canDelete && "cursor-grab", overCol === col.key && dragCol && "shadow-[inset_2px_0_0_var(--signal)]")}
               >
-                {col.custom && canDelete ? <button type="button" onClick={() => void editColumn(col)} className="uppercase hover:text-ink" title="Rename or remove">{col.label}</button> : col.label}
+                {col.custom && canDelete ? <button type="button" onClick={() => void editColumn(col)} className="uppercase hover:text-ink" title="Rename, change type or remove">{col.label}</button> : col.label}
               </th>
             ))}
             <th className={head}>
@@ -375,7 +413,7 @@ function ContentKanban({ items, canEdit, onOpen }: { items: ContentItem[]; canEd
 
 /* ---------- One post, every field ---------- */
 
-function ContentForm({ item: c, columns, canEdit, canDelete, onDeleted }: { item: ContentItem; columns: { id: string; label: string }[]; canEdit: boolean; canDelete: boolean; onDeleted: () => void }) {
+function ContentForm({ item: c, columns, canEdit, canDelete, onDeleted }: { item: ContentItem; columns: { id: string; label: string; type?: ColumnType }[]; canEdit: boolean; canDelete: boolean; onDeleted: () => void }) {
   const field = "flex flex-col gap-1";
   const lab = "t-meta text-ink-3";
   return (
@@ -415,12 +453,7 @@ function ContentForm({ item: c, columns, canEdit, canDelete, onDeleted }: { item
         <div className="grid grid-cols-2 gap-3">
           {columns.map((col) => (
             <label key={col.id} className={field}><span className={lab}>{col.label}</span>
-              <Input defaultValue={c.extra?.[col.id] ?? ""} onBlur={(e) => {
-                const next = e.target.value.trim();
-                if (next === (c.extra?.[col.id] ?? "")) return;
-                const { [col.id]: _, ...rest } = c.extra ?? {};
-                updateContent(c.id, { extra: next ? { ...rest, [col.id]: next } : rest });
-              }} />
+              <ExtraField item={c} col={col} readOnly={!canEdit} />
             </label>
           ))}
         </div>

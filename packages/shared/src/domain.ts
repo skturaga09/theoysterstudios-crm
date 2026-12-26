@@ -154,6 +154,10 @@ export const PAYMENT_STATUSES = ["paid", "pending", "overdue"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = { paid: "Paid", pending: "Pending", overdue: "Overdue" };
 export const CONTENT_TYPES = ["Reel", "Carousel", "Static post", "Story", "Video", "Other"] as const;
+/** What a client's own content column holds. Values are always stored as text; a column without a type is "text". */
+export const COLUMN_TYPES = ["text", "date", "number", "link"] as const;
+export type ColumnType = (typeof COLUMN_TYPES)[number];
+export const COLUMN_TYPE_LABEL: Record<ColumnType, string> = { text: "Text", date: "Date", number: "Number", link: "Link" };
 export const CONTENT_STATUSES = ["planning", "shooting", "editing", "approval", "correction", "ready", "published"] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
 export const CONTENT_STATUS_LABEL: Record<ContentStatus, string> = { planning: "Planning", shooting: "Shooting", editing: "Editing", approval: "Client approval", correction: "For correction", ready: "Ready to publish", published: "Published" };
