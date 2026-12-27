@@ -64,7 +64,7 @@ export const NAV: NavSection[] = [
       { to: "/lost", label: "Lost archive", icon: ArchiveRestore, hue: "#64748b", admin: true },
       { to: "/settings", label: "Settings", icon: Settings, hue: "#64748b", roles: ["admin", "sales", "finance", "crew"] },
       // Project managers and performance marketers get their own alerts and the playbook, not the studio's settings (see app-shell).
-      { to: "/settings/notifications", label: "My alerts", icon: Bell, hue: "#b7791f", roles: ["pm", "marketer"] },
+      { to: "/settings/notifications", label: "My alerts", icon: Bell, hue: "#b7791f", roles: ["pm", "marketer", "strategist"] },
     ],
   },
 ];

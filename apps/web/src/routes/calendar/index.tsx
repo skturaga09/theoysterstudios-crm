@@ -104,7 +104,7 @@ export function CalendarRoute() {
     ...(canMoney
       ? s.deals.flatMap((d) =>
           (d.schedule ?? [])
-            .filter((m) => m.dueDate && stageState(m, s.invoices) !== "paid")
+            .filter((m) => m.dueDate && (d.stage !== "lost" || m.invoiceId) && stageState(m, s.invoices) !== "paid")
             .map((m): Item => ({ id: `p-${d.id}-${m.id}`, kind: "payment", day: m.dueDate!, title: `${m.label} · ${d.title}`, link: `/deals/${d.id}` })),
         )
       : []),

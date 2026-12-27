@@ -53,7 +53,7 @@ export async function feedFor(db: Db, member: Doc, site: string): Promise<Item[]
     for (const d of await db.collection<Doc>("deals").find({ ownerId: me, stage: { $nin: ["won", "lost"] }, nextFollowUpAt: { $type: "string" } }).toArray())
       items.push({ uid: `followup-${d._id}`, title: `Follow up: ${d.title}`, at: String(d.nextFollowUpAt), minutes: 15, url: `${site}/deals/${d._id}` });
   if (accessOf(role, "finance") === "edit")
-    for (const d of await db.collection<Doc>("deals").find({ "schedule.0": { $exists: true } }).toArray())
+    for (const d of await db.collection<Doc>("deals").find({ "schedule.0": { $exists: true }, stage: { $ne: "lost" } }).toArray())
       for (const m of (d.schedule as { id: string; label: string; dueDate?: string; invoiceId?: string }[]) ?? [])
         if (m.dueDate && m.dueDate >= since && !m.invoiceId) items.push({ uid: `payment-${d._id}-${m.id}`, title: `₹ ${m.label} · ${d.title}`, day: m.dueDate, url: `${site}/deals/${d._id}` });
   return items;

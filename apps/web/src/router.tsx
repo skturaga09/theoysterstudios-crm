@@ -12,6 +12,8 @@ const routes: RouteObject[] = [
   { path: "/quotes/:id/print", errorElement: <RouteError />, lazy: async () => ({ Component: (await import("./routes/invoices/print")).QuotePrintRoute }) },
   { path: "/quotes/:id/agreement", errorElement: <RouteError />, lazy: async () => ({ Component: (await import("./routes/invoices/print")).AgreementPrintRoute }) },
   { path: "/credit-notes/:id/print", errorElement: <RouteError />, lazy: async () => ({ Component: (await import("./routes/invoices/print")).CreditNotePrintRoute }) },
+  { path: "/scripts/month", errorElement: <RouteError />, lazy: async () => ({ Component: (await import("./routes/scripts/print")).MonthScriptsPrintRoute }) },
+  { path: "/scripts/:id/print", errorElement: <RouteError />, lazy: async () => ({ Component: (await import("./routes/scripts/print")).ScriptPrintRoute }) },
   {
     path: "/",
     element: <AppShell />,
@@ -34,6 +36,7 @@ const routes: RouteObject[] = [
       { path: "companies", element: <Navigate to="/clients" replace /> },
       { path: "marketing", lazy: async () => ({ Component: (await import("./routes/marketing/index")).MarketingClientsRoute }) },
       { path: "marketing/:id", lazy: async () => ({ Component: (await import("./routes/marketing/index")).MarketingClientRoute }) },
+      { path: "scripts/:id", lazy: async () => ({ Component: (await import("./routes/scripts/index")).ScriptRoute }) },
       { path: "contacts", lazy: async () => ({ Component: (await import("./routes/records/contacts")).ContactsRoute }) },
       { path: "quotes", lazy: async () => ({ Component: (await import("./routes/quotes/index")).QuotesRoute }) },
       { path: "quotes/:id", lazy: async () => ({ Component: (await import("./routes/quotes/index")).QuoteRoute }) },

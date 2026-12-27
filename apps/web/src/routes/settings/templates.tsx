@@ -61,7 +61,7 @@ export function TemplatesRoute() {
             </Select>
             <Select aria-label="Who does it" title="Who gets this task on a new project" value={x.role === "editor" ? "" : (x.role ?? "")} disabled={!canEdit} onChange={(e) => setTask(i, { role: (e.target.value || undefined) as Role | undefined })} className="w-[170px]">
               <option value="">Project manager</option>
-              {(["marketer", "pm", "sales", "finance", "crew"] as Role[]).map((r) => <option key={r} value={r}>{r === "pm" ? "A project manager" : `${/^[aeiou]/i.test(ROLE_LABEL[r]) ? "An" : "A"} ${ROLE_LABEL[r].toLowerCase()}`}</option>)}
+              {(["marketer", "strategist", "pm", "sales", "finance", "crew"] as Role[]).map((r) => <option key={r} value={r}>{r === "pm" ? "A project manager" : `${/^[aeiou]/i.test(ROLE_LABEL[r]) ? "An" : "A"} ${ROLE_LABEL[r].toLowerCase()}`}</option>)}
             </Select>
             <label className="flex items-center gap-1.5 fs-12 text-ink-2">
               <input type="checkbox" checked={!!x.approval} disabled={!canEdit} onChange={(e) => setTask(i, { approval: e.target.checked })} />

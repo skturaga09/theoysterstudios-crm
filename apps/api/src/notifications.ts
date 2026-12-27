@@ -68,7 +68,7 @@ export async function morningSummary(db: Db, now = new Date()) {
   const approvals = await db.collection<Doc>("tasks").find({ done: false, approval: "pending", ...live }).toArray();
   const deals = await db.collection<Doc>("deals").find({ stage: { $nin: ["won", "lost"] }, nextFollowUpAt: { $lt: endOfToday } }).toArray();
   const projects = await db.collection<Doc>("projects").find({ status: { $in: ["planning", "active"] } }).toArray();
-  const stages = (await db.collection<Doc>("deals").find({ "schedule.0": { $exists: true } }).toArray()).flatMap((d) =>
+  const stages = (await db.collection<Doc>("deals").find({ "schedule.0": { $exists: true }, stage: { $ne: "lost" } }).toArray()).flatMap((d) =>
     ((d.schedule as { dueDate?: string; invoiceId?: string }[]) ?? []).filter((m) => !m.invoiceId && m.dueDate && m.dueDate <= today),
   );
   let sent = 0;

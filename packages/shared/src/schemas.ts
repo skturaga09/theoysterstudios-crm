@@ -132,6 +132,25 @@ export const CreateContentSchema = z.object({
 });
 export const UpdateContentSchema = patchOf(CreateContentSchema.omit({ companyId: true }));
 
+/* ---------- Scripts: one per post. `rev` is the copy being changed, so two people can't silently overwrite each other ---------- */
+const rev = z.number().int().nonnegative();
+const longText = (max: number) => z.string().trim().min(1, "Write something first").max(max);
+export const SaveScriptSchema = z.object({
+  rev,
+  parts: z.array(z.object({ id: z.string().trim().min(1).max(40), label: z.string().trim().min(1, "Name every part").max(60), text: z.string().trim().max(10_000) })).min(1).max(15),
+});
+export const ScriptInputSchema = z.object({
+  text: longText(5000),
+  links: z.array(z.string().trim().regex(/^https?:\/\/\S+$/i, "Paste full links, starting https://").max(2000)).max(10).default([]),
+  givenBy: z.string().trim().max(80).default(""),
+  givenOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date"),
+});
+export const ScriptCommentSchema = z.object({ text: longText(2000) });
+export const SendScriptSchema = z.object({ rev, to: z.array(id).min(1, "Choose who should review it").max(30) });
+export const DecideScriptSchema = z.object({ rev, decision: z.enum(["approved", "changes"]), note: z.string().trim().max(2000).default("") }).refine((d) => d.decision === "approved" || d.note, "Say what should change");
+const pref = z.string().trim().max(500).default("");
+export const ScriptPrefsSchema = z.object({ tone: pref, language: pref, avoid: pref, naming: pref });
+
 export const CreateContactSchema = z.object({
   name: z.string().trim().min(1).max(120),
   companyId: id.optional(),

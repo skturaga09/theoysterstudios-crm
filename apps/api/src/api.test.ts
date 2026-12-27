@@ -970,6 +970,74 @@ describe("api", () => {
     expect((await pm("GET", "/routing")).json()).toEqual({ rules: [] });
   });
 
+  it("takes a script from the client's input to approval, keeps every version, and shows others only the approved one", async () => {
+    const member = async (email: string, role: string) => (await call("POST", "/members", { email, role })).json().id as string;
+    const strat = await member("script-strat@gmail.com", "strategist"), ed = await member("script-ed@gmail.com", "editor");
+    await member("script-crew@gmail.com", "crew");
+    const as = (who: string) => (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: object) => call(method, url, payload, `ok:script-${who}@gmail.com`);
+    const S = as("strat"), E = as("ed");
+    const boss = (await call("GET", "/me")).json().id as string;
+    const co = (await call("POST", "/companies", { name: "Script Clinic", ownerId: "sr", business: "marketing" })).json();
+    const wedding = (await call("POST", "/companies", { name: "Script Couple", ownerId: "sr", business: "photography" })).json();
+    const post = (await call("POST", "/content", { companyId: co.id, title: "Knee pain", scriptStatus: "approved" })).json();
+    expect(post.scriptStatus).toBeUndefined(); // only the script itself says where it stands
+    const other = (await call("POST", "/content", { companyId: wedding.id, title: "Teaser" })).json();
+    const url = `/scripts/${post.id}`;
+    const parts = (hook: string) => [{ id: "hook", label: "Hook", text: hook }, { id: "cta", label: "CTA", text: "Call us" }];
+
+    // The strategist reaches marketing posts only; an unwritten script opens with Hook, Body and CTA.
+    expect((await S("GET", `/scripts/${other.id}`)).statusCode).toBe(404);
+    expect((await S("PUT", `/script-prefs/${wedding.id}`, { tone: "x" })).statusCode).toBe(404);
+    expect((await S("GET", url)).json()).toMatchObject({ rev: 0, status: "draft", parts: [{ label: "Hook" }, { label: "Body" }, { label: "CTA" }], prefs: {} });
+    expect((await S("PUT", `/script-prefs/${co.id}`, { tone: "Warm" })).json().tone).toBe("Warm");
+    const noted = (await S("POST", `${url}/inputs`, { text: "Mention the free check-up", givenBy: "Dr. Rao", givenOn: "2026-12-27", links: ["https://example.com/ref"] })).json();
+    expect((await S("POST", `${url}/inputs`, { text: "x", givenOn: "2026-12-27", links: ["javascript:alert(1)"] })).statusCode).toBe(400);
+    expect(noted.inputs).toMatchObject([{ givenBy: "Dr. Rao", by: strat }]);
+
+    // Nothing to review yet; then written, and a second person's older copy can't overwrite it.
+    expect((await S("POST", `${url}/send`, { rev: 0, to: [boss] })).statusCode).toBe(422);
+    const v1 = (await S("PUT", url, { rev: 0, parts: parts("One") })).json();
+    expect((await call("PUT", url, { rev: 0, parts: parts("Mine") })).statusCode).toBe(409);
+    expect((await S("GET", url)).json().parts[0].text).toBe("One");
+    expect((await S("POST", `${url}/send`, { rev: v1.rev, to: [ed] })).statusCode).toBe(422); // editors don't review
+    const sentOut = (await S("POST", `${url}/send`, { rev: v1.rev, to: [boss] })).json();
+    expect(sentOut).toMatchObject({ status: "review", versions: [{ n: 1 }] });
+    expect((await call("GET", "/notifications")).json()[0]).toMatchObject({ link: url, text: expect.stringContaining("Knee pain") });
+
+    // Only admins and project managers decide; asking for changes needs a reason.
+    expect((await S("POST", `${url}/decide`, { rev: sentOut.rev, decision: "approved" })).statusCode).toBe(403);
+    expect((await call("POST", `${url}/decide`, { rev: sentOut.rev, decision: "changes" })).statusCode).toBe(400);
+    const asked = (await call("POST", `${url}/decide`, { rev: sentOut.rev, decision: "changes", note: "Shorter hook" })).json();
+    expect(asked).toMatchObject({ status: "changes", comments: [{ text: "Shorter hook", by: boss }], versions: [{ decision: "changes" }] });
+
+    // The editor sees nothing until it's approved, then only that text.
+    await call("PATCH", `/content/${post.id}`, { editorId: ed });
+    expect((await E("GET", url)).statusCode).toBe(404);
+    const v2 = (await S("PUT", url, { rev: asked.rev, parts: parts("Two") })).json();
+    expect((await call("POST", `${url}/decide`, { rev: asked.rev, decision: "approved" })).statusCode).toBe(409); // not the text on screen
+    const approved = (await call("POST", `${url}/decide`, { rev: v2.rev, decision: "approved" })).json();
+    expect(approved).toMatchObject({ status: "approved", versions: [{ n: 1, decision: "changes" }, { n: 2, decision: "approved", decided: { by: boss } }] });
+    expect((await E("GET", "/content")).json()[0]).toMatchObject({ scriptStatus: "approved", scriptOk: 2 });
+    const seen = await E("GET", url);
+    expect(seen.json()).toMatchObject({ parts: parts("Two"), changing: false });
+    expect(seen.body).not.toMatch(/Dr. Rao|Shorter hook|Warm|"One"/);
+    expect((await E("GET", `/scripts?companyId=${co.id}`)).statusCode).toBe(403);
+    expect((await E("PUT", url, { rev: 9, parts: parts("x") })).statusCode).toBe(403);
+    expect((await as("crew")("GET", url)).statusCode).toBe(404);
+
+    // Changing it needs a new approval; the editor keeps the approved copy meanwhile.
+    expect((await S("PUT", url, { rev: approved.rev, parts: parts("Three") })).json().status).toBe("draft");
+    expect((await E("GET", url)).json()).toMatchObject({ parts: parts("Two"), changing: true });
+    const list = await S("GET", `/scripts?companyId=${co.id}`);
+    expect(list.json()).toMatchObject([{ id: post.id, status: "draft" }]);
+    expect(list.body).not.toContain("Dr. Rao");
+
+    expect((await S("DELETE", `${url}/inputs/${noted.inputs[0].id}`)).json().inputs).toEqual([]);
+    await call("DELETE", `/content/${post.id}`);
+    expect(await deps.db.collection<{ _id: string }>("scripts").countDocuments({ _id: post.id })).toBe(0);
+    for (const m of [strat, ed]) await call("DELETE", `/members/${m}`);
+  }, 30_000);
+
   it("performance marketers see their clients' content and ad leads, but no pipeline, amounts or phone numbers", async () => {
     const me = (await call("POST", "/members", { email: "perf-view@gmail.com", role: "marketer" })).json().id as string;
     const as = (method: "GET" | "POST" | "PATCH", url: string, payload?: object) => call(method, url, payload, "ok:perf-view@gmail.com");
@@ -1023,11 +1091,19 @@ describe("api", () => {
     for (const [, name] of source.matchAll(/records\("([\w-]+)"/g)) urls.push(`/${name}`, `/${name}/:id`);
     const ids: Record<string, string> = { companies: co.id, projects: project.id, deals: deal.id, content: post.id, freelancers: f.id };
     expect(urls.length).toBeGreaterThan(30);
-    for (const url of urls) {
-      const body = (await as("GET", url.replace(/:\w+/g, ids[url.split("/")[1]!] ?? "x"))).body;
-      expect(body, url).not.toMatch(/7654000|98111 ?0000|SECRET|secret@|29AAPFP7781K1ZD/);
-      expect(body, url).not.toContain(link.token);
-    }
+    // Content strategists see every marketing client, under the same limits.
+    const strat = (await call("POST", "/members", { email: "strat-view@gmail.com", role: "strategist" })).json().id as string;
+    const asStrat = (url: string) => call("GET", url, undefined, "ok:strat-view@gmail.com");
+    expect((await asStrat("/companies")).json().map((c: { id: string }) => c.id)).toEqual(expect.arrayContaining([co.id, elsewhere.id]));
+    expect((await asStrat("/companies")).json().every((c: { business: string }) => c.business === "marketing")).toBe(true);
+    expect((await asStrat("/ad-leads")).statusCode).toBe(403);
+    for (const url of urls)
+      for (const read of [(u: string) => as("GET", u), asStrat]) {
+        const body = (await read(url.replace(/:\w+/g, ids[url.split("/")[1]!] ?? "x"))).body;
+        expect(body, url).not.toMatch(/7654000|98111 ?0000|SECRET|secret@|29AAPFP7781K1ZD/);
+        expect(body, url).not.toContain(link.token);
+      }
+    await call("DELETE", `/members/${strat}`);
     await deps.db.collection<{ _id: string }>("conversations").deleteMany({ _id: { $in: ["ad-1", "ad-2", "not-ad"] } });
     await call("DELETE", `/members/${me}`); // the next test counts on one marketer
   }, 60_000);

@@ -65,6 +65,7 @@ import { feedFor, toIcs } from "./calendar";
 import { portalView, type PortalLink } from "./portal";
 import { deletePhoto, fromDataUrl, savePhoto, type Photo } from "./photos";
 import { deleteStaffFiles, readStaffFile, saveStaffFile, type StaffFile } from "./staff";
+import { scriptRoutes } from "./scripts";
 import { LEADADS_DOC, connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
 import { createCreditNote, createInvoice, financialYear, nextNumber } from "./invoices";
 import { createDriveFolder, shareWithDomain, exchangeGoogleCode, googleAccessToken, googleAuthorizeUrl, revokeGoogle, scheduleMeet, syncGoogle, type CalendarEvent, type GoogleAccount } from "./google";
@@ -159,10 +160,12 @@ export function buildApp({
    * the team list. Checked per request, so removing someone cuts access immediately.
    */
   /** Everything an editor's login can reach; any other address, today's or a future one, is refused. */
-  const EDITOR_MAY = [/^GET \/(me|workspace|members|companies|content|notifications)$/, /^PATCH \/content\/[\w-]+$/, /^POST \/notifications\/read$/, /^(GET|POST) \/notes$/, /^(PATCH|DELETE) \/notes\/[\w-]+$/];
+  const EDITOR_MAY = [/^GET \/(me|workspace|members|companies|content|notifications)$/, /^PATCH \/content\/[\w-]+$/, /^POST \/notifications\/read$/, /^(GET|POST) \/notes$/, /^(PATCH|DELETE) \/notes\/[\w-]+$/, /^GET \/scripts\/[\w-]+$/];
   const isEditor = (req: FastifyRequest) => req.member.role === "editor";
   const isPm = (req: FastifyRequest) => req.member.role === "pm";
   const isMarketer = (req: FastifyRequest) => req.member.role === "marketer";
+  /** Performance marketers and content strategists: clients' content, without contacts, amounts or integrations. */
+  const worksOnContent = (req: FastifyRequest) => isMarketer(req) || req.member.role === "strategist";
   app.addHook("onRequest", async (req, reply) => {
     if (PUBLIC.has(req.url.split("?")[0]!) || req.url.startsWith("/public/photos/") || req.url.startsWith("/public/calendar/") || req.url.startsWith("/public/portal/") || req.url.startsWith("/public/sign/")) return;
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -225,7 +228,9 @@ export function buildApp({
     const mine = await crewProjects(req);
     if (!mine) return undefined;
     const viaTasks = await db.collection<Doc>("tasks").distinct("companyId", { assigneeId: req.member._id, companyId: { $exists: true } });
-    return [...new Set([...mine.map((p) => String(p.companyId)), ...viaTasks.map(String)])];
+    // Content strategists work on every marketing client.
+    const all = req.member.role === "strategist" ? await db.collection<Doc>("companies").distinct("_id", { business: "marketing" }) : [];
+    return [...new Set([...mine.map((p) => String(p.companyId)), ...viaTasks.map(String), ...all])];
   };
   const isLastAdmin = async (m: Member) => m.role === "admin" && (await members.countDocuments({ role: "admin", status: { $ne: "removed" } })) <= 1;
 
@@ -250,7 +255,7 @@ export function buildApp({
   app.get("/workspace", async (req) => {
     const w = await getWorkspace();
     if (isEditor(req)) return WorkspaceSchema.parse({ studioName: w.studioName });
-    return isMarketer(req) ? WorkspaceSchema.parse({ studioName: w.studioName, meetingEmail: w.meetingEmail }) : w;
+    return worksOnContent(req) ? WorkspaceSchema.parse({ studioName: w.studioName, meetingEmail: w.meetingEmail }) : w;
   });
   app.put("/workspace", { preHandler: adminOnly }, async (req) => {
     const w = WorkspaceSchema.parse(req.body);
@@ -307,7 +312,7 @@ export function buildApp({
     const keys = await getKeys();
     const accounts = await googleAccounts.find({}, { projection: { email: 1, connectedBy: 1, connectedAt: 1, lastSyncAt: 1, error: 1 } }).sort({ email: 1 }).toArray();
     // Project managers and performance marketers don't see the studio's integrations: only whether reminders go by WhatsApp, and their own Google account.
-    if (isPm(req) || isMarketer(req))
+    if (isPm(req) || worksOnContent(req))
       return {
         instagram: { connected: false, accounts: [] }, razorpay: { ready: false, webhook: false }, leadads: { connected: false, pages: [] },
         whatsapp: { connected: !!keys.whatsappPhoneNumberId && !!keys.whatsappToken, marketing: false },
@@ -456,7 +461,7 @@ export function buildApp({
       .parse(req.body);
     if (+new Date(m.start) < Date.now() - 5 * 60_000) return reply.code(422).send({ error: "Pick a time in the future" });
     // Performance marketers book only for the clients and projects they work on (booking moves the lead's follow-up).
-    if (isMarketer(req) && ((m.companyId && !(await crewCompanies(req))?.includes(m.companyId)) || (m.dealId && !(await crewProjects(req))?.some((p) => p.dealId === m.dealId))))
+    if (worksOnContent(req) && ((m.companyId && !(await crewCompanies(req))?.includes(m.companyId)) || (m.dealId && !(await crewProjects(req))?.some((p) => p.dealId === m.dealId))))
       return reply.code(403).send({ error: "That's a client you don't work on" });
     const keys = (await getKeys()) as { googleClientId?: string; googleClientSecret?: string };
     // Booked from the studio's meetings account when one is set, otherwise from your own connected account.
@@ -501,7 +506,7 @@ export function buildApp({
         at: now(),
       };
       await db.collection<Doc>("activities").insertOne(activity);
-      return reply.code(201).send({ ...ev, activity: out(activity), ...(updated && !isMarketer(req) && { deal: out(updated) }) });
+      return reply.code(201).send({ ...ev, activity: out(activity), ...(updated && !worksOnContent(req) && { deal: out(updated) }) });
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode ?? 502;
       return reply.code(status).send({ error: (e as Error).message });
@@ -703,7 +708,7 @@ export function buildApp({
 
   /* ---------- Lead routing (one ordered list of rules) ---------- */
   const routingCol = db.collection<{ _id: string } & z.infer<typeof RoutingSchema>>("routing");
-  app.get("/routing", async (req) => ({ rules: isPm(req) || isMarketer(req) ? [] : (await routingCol.findOne({ _id: "rules" }))?.rules ?? [] }));
+  app.get("/routing", async (req) => ({ rules: isPm(req) || worksOnContent(req) ? [] : (await routingCol.findOne({ _id: "rules" }))?.rules ?? [] }));
   app.put("/routing", { preHandler: adminOnly }, async (req, reply) => {
     const { rules } = RoutingSchema.parse(req.body);
     const owners = new Set((await members.find({ status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((m) => m._id));
@@ -904,7 +909,7 @@ export function buildApp({
     view: (c, req) => {
       if (isEditor(req)) return { _id: c._id, name: c.name, business: c.business, domain: "", industry: "", city: "", tags: [], ownerId: "", lastActivityAt: "" };
       // Performance marketers: the brand and its content workspace, not billing details, retainer or documents.
-      return isMarketer(req) ? ({ _id: c._id, ...Object.fromEntries(MARKETER_CLIENT_FIELDS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) } as Doc) : c;
+      return worksOnContent(req) ? ({ _id: c._id, ...Object.fromEntries(MARKETER_CLIENT_FIELDS.filter((k) => c[k] !== undefined).map((k) => [k, c[k]])) } as Doc) : c;
     },
   });
   /* ---------- Content calendar (marketing clients): one record per post, shared by the table, calendar and kanban ---------- */
@@ -941,7 +946,10 @@ export function buildApp({
       if (c.status === "correction") await say([c.editorId], "approval", "asked for a correction");
       if (c.status === "ready") await say([c.editorId], "approval", "approved your video");
     },
-    afterDelete: async (c) => void (await deleteStaffFiles(db, { staffId: `content:${c._id}` })),
+    afterDelete: async (c) => {
+      await deleteStaffFiles(db, { staffId: `content:${c._id}` });
+      await db.collection<Doc>("scripts").deleteOne({ _id: c._id });
+    },
     // Marketers and crew see and update the content of the clients they work on; they can't delete it.
     // Editors see only the videos given to them, and change only where each one stands and its output link.
     scope: async (req) => {
@@ -963,7 +971,7 @@ export function buildApp({
     area: "sales",
     owned: true,
     scope: async (req) => {
-      if (access(req, "sales") !== "none" || isMarketer(req)) return undefined; // marketers: none at all, by their access
+      if (access(req, "sales") !== "none" || worksOnContent(req)) return undefined; // marketers: none at all, by their access
       const mine = await crewCompanies(req);
       return mine && { companyId: { $in: mine } };
     },
@@ -1138,7 +1146,7 @@ export function buildApp({
     },
     // Performance marketers don't see the retainer or what freelancers are paid.
     view: ({ retainerPaise, ...p }, req) =>
-      isMarketer(req) ? { ...p, crew: ((p.crew as Record<string, unknown>[] | undefined) ?? []).map(({ feePaise: _, ...c }) => c) } : { ...p, ...(retainerPaise !== undefined && { retainerPaise }) },
+      worksOnContent(req) ? { ...p, crew: ((p.crew as Record<string, unknown>[] | undefined) ?? []).map(({ feePaise: _, ...c }) => c) } : { ...p, ...(retainerPaise !== undefined && { retainerPaise }) },
     // A deleted project takes its checklist and the client's portal link with it; the deal and invoices stay.
     afterDelete: async (p) => {
       await db.collection("tasks").deleteMany({ projectId: p._id });
@@ -1408,7 +1416,7 @@ export function buildApp({
     const doc = await settingsCol.findOne({ _id: "finance" });
     return doc ? { packages: doc.packages, plans: doc.plans, terms: doc.terms } : DEFAULT_FINANCE;
   };
-  app.get("/finance-settings", async (req) => ({ ...(await getFinance()), ...(isMarketer(req) && { packages: [] }) }));
+  app.get("/finance-settings", async (req) => ({ ...(await getFinance()), ...(worksOnContent(req) && { packages: [] }) }));
   app.put("/finance-settings", { preHandler: mayChange("finance", false) }, async (req) => {
     const next = FinanceSettingsSchema.parse(req.body);
     await settingsCol.replaceOne({ _id: "finance" }, next, { upsert: true });
@@ -1820,6 +1828,8 @@ export function buildApp({
     await deleteStaffFiles(db, { _id: file._id });
     return reply.code(204).send();
   });
+
+  scriptRoutes(app, { db, visible: content.visible });
 
   /* ---------- Import (admins): CSV rows already mapped to field names ---------- */
   type Skipped = { row: number; reason: string };

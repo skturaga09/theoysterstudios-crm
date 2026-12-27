@@ -10,7 +10,7 @@ import { DealStage } from "../../components/deal/deal-stage";
 import { EmptyState } from "../../components/empty-state";
 import { closingThisMonth, countWord, invoiceStatus, invoiceTotals, pipelineMetrics, plural, sum, taskGroup } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { memberName, useAccess, useCrm, useIsMarketer, useIsPm, useMe } from "../../data/store";
+import { memberName, useAccess, useCrm, useWorksOnContent, useIsPm, useMe } from "../../data/store";
 import { useContentItems } from "../../data/content";
 import { PaymentsDue } from "../../components/payments-due";
 import type { Conversation } from "../../data/types";
@@ -55,7 +55,7 @@ function useSummary() {
 export function HomeRoute() {
   const me = useMe();
   // Crew have no leads or sales numbers: their home is their work.
-  const marketer = useIsMarketer();
+  const marketer = useWorksOnContent();
   if (accessOf(me.role, "sales") === "none" && !marketer) return <Navigate to="/tasks" replace />;
   return <SalesHome />;
 }
@@ -64,9 +64,9 @@ function SalesHome() {
   const me = useMe();
   const deals = useCrm((s) => s.deals);
   const pm = useIsPm();
-  const marketer = useIsMarketer();
+  const marketer = useWorksOnContent();
   const sales = useSummary();
-  const summary = pm ? "This week's functions, late work, videos waiting for approval and payments due, across every project." : marketer ? "Your tasks, the posts coming up for your clients, and leads from ads." : sales;
+  const summary = pm ? "This week's functions, late work, videos waiting for approval and payments due, across every project." : marketer ? "Your tasks and the posts coming up for your clients." : sales;
   const firstView = useOncePerSession("pinnacle.home.countup");
   const pipelines = useCrm((s) => s.pipelines);
   const m = pipelineMetrics(deals, pipelines);

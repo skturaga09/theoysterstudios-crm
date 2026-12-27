@@ -158,6 +158,8 @@ export function paymentsDue(deals: Deal[], invoices: Invoice[]): DuePayment[] {
         return { deal, item, state: stageState(item, invoices), amountPaise };
       }),
     )
+    // A lost lead's plan is dead; only what was already invoiced is still owed.
+    .filter((x) => x.deal.stage !== "lost" || !!x.item.invoiceId)
     .filter((x) => x.state === "due" || x.state === "overdue" || ((x.state === "invoiced" || x.state === "part paid") && !!x.item.dueDate && x.item.dueDate <= addDays(istDay(new Date()), 7)))
     .sort((a, b) => (a.item.dueDate ?? "").localeCompare(b.item.dueDate ?? ""))
     // One invoice can bill several stages: its balance is owed once.

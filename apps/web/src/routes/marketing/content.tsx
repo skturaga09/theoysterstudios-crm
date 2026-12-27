@@ -1,13 +1,15 @@
 import { CONTENT_STATUS_LABEL, CONTENT_STATUSES, CONTENT_TYPES, fmtDate, istDay, type ContentStatus } from "@pinnacle/shared";
 import { Button, cn, Input, Segmented, Select, Sheet, Textarea, confirmClosed, toast, confirmDialog } from "@pinnacle/ui";
-import { CalendarDays, ChevronLeft, ChevronRight, Columns3, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Columns3, FileDown, GripVertical, Pencil, Plus, Search, Table2, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import { addContent, monthOf, removeContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
-import { useCrm } from "../../data/store";
+import { useCrm, useWritesScripts } from "../../data/store";
 import type { Company } from "../../data/types";
 import { ColumnForm, ColumnMenu, ExtraField, FullText, noTipOnFocus, type Column } from "./columns";
 import { saveCompany } from "./index";
 import { usePref } from "../../lib/hooks";
+import { ScriptLink } from "../../components/script-link";
 import { PreviewLink } from "../../components/task-links";
 import { confirmChange } from "../../lib/confirm-change";
 
@@ -35,8 +37,8 @@ type SortBy = keyof typeof SORTS;
 const url = /^https?:\/\/\S+$/;
 
 /** Built-in columns of the content table, in their default order; the client's own columns follow. */
-const BUILT_IN = ["title", "person", "type", "shootDate", "publishDate", "status", "driveUrl", "caption"] as const;
-const BUILT_IN_LABEL: Record<(typeof BUILT_IN)[number], string> = { title: "Content title", person: "Doctor / person", type: "Type", shootDate: "Shoot date", publishDate: "Publish date", status: "Status", driveUrl: "Drive link", caption: "Caption" };
+const BUILT_IN = ["title", "script", "person", "type", "shootDate", "publishDate", "status", "driveUrl", "caption"] as const;
+const BUILT_IN_LABEL: Record<(typeof BUILT_IN)[number], string> = { title: "Content title", person: "Doctor / person", type: "Type", shootDate: "Shoot date", publishDate: "Publish date", status: "Status", script: "Script", driveUrl: "Drive link", caption: "Caption" };
 const monthName = (m: string) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 const shiftMonth = (m: string, n: number) => {
   const d = new Date(`${m}-15T00:00:00Z`);
@@ -70,6 +72,7 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
   const [picked, setPerson] = useState("");
   const [sort, setSort] = useState<SortBy>("order");
   const [openId, setOpenId] = useState<string>();
+  const writesScripts = useWritesScripts();
   const q = query.trim().toLowerCase();
   const mine = all.filter((c) => c.companyId === companyId);
   const people = [...new Set(mine.map((c) => c.person?.trim()).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
@@ -118,17 +121,19 @@ export function ContentCalendar({ companyId, canEdit, canDelete = canEdit }: { c
           <Input aria-label="Search content" placeholder="Search content" value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 pl-8" />
         </label>
         <span className="t-meta text-ink-3">{narrowed && `${items.length} of `}{plan.length} {plan.length === 1 ? "post" : "posts"} in {monthName(month)}</span>
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+        {writesScripts && plan.some((c) => c.scriptStatus) && <Button asChild size="sm"><Link to={`/scripts/month?client=${companyId}&month=${month}`}><FileDown strokeWidth={1.5} /> Scripts PDF</Link></Button>}
         <Segmented
           label="View"
           value={view}
           onChange={setView}
-          className="ml-auto"
           options={[
             { value: "table", label: <><Table2 strokeWidth={1.5} />Table</> },
             { value: "calendar", label: <><CalendarDays strokeWidth={1.5} />Calendar</> },
             { value: "kanban", label: <><Columns3 strokeWidth={1.5} />Kanban</> },
           ]}
         />
+        </span>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -181,7 +186,9 @@ function ContentTable({ whole, company, items, canEdit, canDelete, onOpen, onAdd
   const cell = "h-8 w-full rounded-control border border-transparent bg-transparent px-2 fs-12.5 hover:border-line focus:border-line-2 focus:bg-surface focus:outline-none disabled:hover:border-transparent";
   const custom = company?.contentColumns ?? [];
   const known: Col[] = [...BUILT_IN.map((k) => ({ key: k, label: BUILT_IN_LABEL[k] })), ...custom.map((c) => ({ key: c.id, label: c.label, custom: c }))];
-  const order = company?.contentOrder ?? [];
+  // Column orders saved before scripts existed: Script goes beside the title, not out of sight at the end.
+  const saved = company?.contentOrder ?? [];
+  const order = saved.length && !saved.includes("script") ? saved.flatMap((k) => (k === "title" ? [k, "script"] : [k])) : saved;
   const cols = [...order.map((k) => known.find((c) => c.key === k)).filter((c): c is Col => !!c), ...known.filter((c) => !order.includes(c.key))];
   const [dragRow, setDragRow] = useState<string>();
   const [dragCol, setDragCol] = useState<string>();
@@ -220,6 +227,7 @@ function ContentTable({ whole, company, items, canEdit, canDelete, onOpen, onAdd
         return <Input type="date" aria-label={`Publish date of ${c.title}`} disabled={!canEdit} value={c.publishDate ?? ""} onChange={(e) => updateContent(c.id, { publishDate: e.target.value || undefined, ...(e.target.value && { month: e.target.value.slice(0, 7) }) })} className={cn(cell, "w-[140px] font-mono")} />;
       case "status":
         return <select data-cell={`${i}:status`} aria-label={`Status of ${c.title}`} disabled={!canEdit} value={c.status} onKeyDown={(e) => void enter(e, i, "status")} onChange={(e) => updateContent(c.id, { status: e.target.value as ContentStatus })} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[c.status])}>{CONTENT_STATUSES.map((st) => <option key={st} value={st}>{CONTENT_STATUS_LABEL[st]}</option>)}</select>;
+      case "script": return <ScriptLink item={c} />;
       case "driveUrl":
         return (
           <span className="flex items-center">
@@ -252,7 +260,7 @@ function ContentTable({ whole, company, items, canEdit, canDelete, onOpen, onAdd
   return (
     <>
     <div className="overflow-x-auto rounded-[16px] border border-line bg-surface">
-      <table className="w-full border-collapse" style={{ minWidth: 1320 + custom.length * 160 }}>
+      <table className="w-full border-collapse" style={{ minWidth: 1430 + custom.length * 160 }}>
         <thead className="border-b border-line bg-sunken/50">
           <tr>
             <th className={cn(head, "w-6")}><span className="sr-only">Move</span></th>
@@ -440,6 +448,7 @@ function ContentForm({ item: c, columns, canEdit, canDelete, onDeleted }: { item
       <label className={field}><span className={lab}>Status</span>
         <Select value={c.status} onChange={(e) => updateContent(c.id, { status: e.target.value as ContentStatus })}>{CONTENT_STATUSES.map((st) => <option key={st} value={st}>{CONTENT_STATUS_LABEL[st]}</option>)}</Select>
       </label>
+      <div className={cn(field, "items-start")}><span className={lab}>Script</span><ScriptLink item={c} /></div>
       <label className={field}><span className={lab}>Material / Google Drive link</span>
         <span className="flex gap-2">
           <Input defaultValue={c.driveUrl ?? ""} placeholder="https://drive.google.com/…" onBlur={(e) => {

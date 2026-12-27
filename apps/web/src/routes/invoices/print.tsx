@@ -13,7 +13,7 @@ const inr = (paise: number) => (paise / 100).toLocaleString("en-IN", { minimumFr
 const stateWithCode = (gstin?: string) => (gstin && gstState(gstin) ? `${gstState(gstin)} (${gstin.slice(0, 2)})` : undefined);
 
 // Printed pages are always light, whatever the app theme; A4 with the browser's header/footer space removed.
-const PRINT_CSS = `
+export const PRINT_CSS = `
 @page { size: A4; margin: 12mm; }
 .inv { --i-ink:#111; --i-ink2:#444; --i-ink3:#777; --i-line:#d9d9d4; background:#fff; color:var(--i-ink); }
 .inv .i2 { color: var(--i-ink2); } .inv .i3 { color: var(--i-ink3); } .inv .bl { border-color: var(--i-line); }

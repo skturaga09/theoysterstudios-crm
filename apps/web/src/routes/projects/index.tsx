@@ -44,7 +44,7 @@ import { DealExtras } from "../../components/deal/deal-extras";
 import { DealPayments } from "../../components/deal/deal-money";
 import { eventLine } from "../../components/deal/deal-project";
 import { stageState } from "../../data/finance";
-import { assignable, useAccess, useCrm, useIsMarketer } from "../../data/store";
+import { assignable, useAccess, useCrm, useWorksOnContent } from "../../data/store";
 import type { Project, ProjectEvent, Task } from "../../data/types";
 import { usePref } from "../../lib/hooks";
 import { api } from "../../lib/api";
@@ -276,7 +276,7 @@ export function ProjectRoute() {
   const canEdit = projects === "edit";
   const finance = useAccess("finance");
   const canSeeFinance = finance === "edit" || (finance === "view" && canEdit); // project managers: without costs and profit
-  const marketer = useIsMarketer(); // no amounts: the API leaves out the retainer and fees
+  const marketer = useWorksOnContent(); // no amounts: the API leaves out the retainer and fees
   const canSeeCommunication = useAccess("sales") !== "none";
   const canSeeSchedule = canSeeCommunication && finance !== "none";
   const p = s.projects.find((x) => x.id === id);
@@ -876,7 +876,7 @@ function Crew({ p, set }: { p: Project; set: SetProject }) {
   const [fee, setFee] = useState("");
   const roles = CREW_ROLES[p.business];
   const isFreelancer = who.startsWith("f:");
-  const marketer = useIsMarketer();
+  const marketer = useWorksOnContent();
   return (
     <section>
       <ul className="m-0 list-none p-0">

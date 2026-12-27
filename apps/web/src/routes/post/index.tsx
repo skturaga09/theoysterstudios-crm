@@ -5,8 +5,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Navigate } from "react-router";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
+import { ScriptLink } from "../../components/script-link";
 import { PreviewLink } from "../../components/task-links";
-import { addContent, refreshContent, updateContent, useContentItems, type ContentItem } from "../../data/content";
+import { addContent, refreshContent, scriptWarning, updateContent, useContentItems, type ContentItem } from "../../data/content";
 import { useAccess, useCrm, useIsEditor } from "../../data/store";
 import { useCreateAction } from "../../lib/hooks";
 import { FullText, noTipOnFocus } from "../marketing/columns";
@@ -154,11 +155,16 @@ export function PostProductionRoute() {
                         : <span className={cn("px-1 font-mono fs-12 whitespace-nowrap", late(c) ? "font-medium text-risk" : "text-ink-2")}>{c.deadline ? `${shortDay(c.deadline)}${late(c) ? " · late" : ""}` : "—"}</span>}
                     </td>
                     <td className="px-1 py-1">
-                      <select aria-label={`Status of ${c.title}`} value={postStatus(c.status)} onChange={async (e) => { const status = e.target.value as ContentStatus; if (await confirmChange(c.title, [{ label: "Status", from: POST_STATUS_LABEL[c.status], to: POST_STATUS_LABEL[status] }])) void updateContent(c.id, { status }, true); }} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[postStatus(c.status)])}>
+                      <select aria-label={`Status of ${c.title}`} value={postStatus(c.status)} onChange={async (e) => { const status = e.target.value as ContentStatus; if (await confirmChange(c.title, [{ label: "Status", from: POST_STATUS_LABEL[c.status], to: POST_STATUS_LABEL[status] }], scriptWarning(c, { status }))) void updateContent(c.id, { status }, true); }} className={cn("h-7 w-[150px] cursor-pointer rounded-full border-0 px-3 fs-12 font-medium", STATUS_STYLE[postStatus(c.status)])}>
                         {POST_STATUSES.map((s) => <option key={s} value={s}>{POST_STATUS_LABEL[s]}</option>)}
                       </select>
                     </td>
-                    {LINKS.map((l) => <td key={l.key} className="px-1 py-1"><LinkCell item={c} field={l.key} label={l.label} canEdit={canRun || l.key === "driveUrl"} /></td>)}
+                    {LINKS.map((l) => (
+                      <td key={l.key} className="px-1 py-1">
+                        {/* The script written in the CRM, else a link to one kept elsewhere. */}
+                        {l.key === "scriptUrl" && (canRun ? c.scriptStatus : c.scriptOk) ? <ScriptLink item={c} /> : <LinkCell item={c} field={l.key} label={l.label} canEdit={canRun || l.key === "driveUrl"} />}
+                      </td>
+                    ))}
                     {canRun && (
                       <td className="px-1 py-1">
                         <Button size="icon-sm" variant="ghost" aria-label={`Take ${c.title} off this list`} title="Take off this list" onClick={async () => {

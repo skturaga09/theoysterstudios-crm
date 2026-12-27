@@ -4,7 +4,7 @@ import { ArrowDownUp, Bell, BookOpen, Building, KanbanSquare, ListChecks, Packag
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { PageHeader } from "../../components/page-header";
-import { useIsMarketer, useIsPm, useWorkspace } from "../../data/store";
+import { useWorksOnContent, useIsPm, useWorkspace } from "../../data/store";
 
 export const SECTIONS = [
   { to: "playbook", label: "Playbook", icon: BookOpen },
@@ -21,7 +21,7 @@ export const SECTIONS = [
 
 export function SettingsLayout() {
   const studioName = useWorkspace().studioName;
-  const few = [useIsPm(), useIsMarketer()].some(Boolean); // the shell keeps them out of the other sections
+  const few = [useIsPm(), useWorksOnContent()].some(Boolean); // the shell keeps them out of the other sections
   return (
     <>
       <PageHeader eyebrow={studioName} title={few ? "Alerts & playbook" : "Settings"} />

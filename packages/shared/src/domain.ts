@@ -63,9 +63,9 @@ export const HEALTH_LABEL: Record<Health, string> = {
 };
 
 /* ---------- Roles and what each may do ---------- */
-export const ROLES = ["admin", "sales", "pm", "finance", "editor", "marketer", "crew"] as const;
+export const ROLES = ["admin", "sales", "pm", "finance", "editor", "marketer", "strategist", "crew"] as const;
 export type Role = (typeof ROLES)[number];
-export const ROLE_LABEL: Record<Role, string> = { admin: "Owner / Admin", sales: "Sales", pm: "Project manager", finance: "Finance", editor: "Editor", marketer: "Performance marketer", crew: "Team / Freelancer" };
+export const ROLE_LABEL: Record<Role, string> = { admin: "Owner / Admin", sales: "Sales", pm: "Project manager", finance: "Finance", editor: "Editor", marketer: "Performance marketer", strategist: "Content strategist", crew: "Team / Freelancer" };
 export const ROLE_HELP: Record<Role, string> = {
   admin: "Everything, including the team, integrations, stages and templates.",
   sales: "Leads, Inbox, follow-ups and clients they own; sees projects and invoices.",
@@ -73,6 +73,7 @@ export const ROLE_HELP: Record<Role, string> = {
   finance: "Invoices, payments and credit notes; sees leads, clients and projects.",
   editor: "Post production only: the videos given to them. No leads, clients, projects or money.",
   marketer: "Ads and campaigns: their projects and tasks, their clients' content, leads from ads and lead sources. No pipeline, amounts, phone numbers or settings.",
+  strategist: "Scripts and content calendars of every marketing client, and their own tasks. Writes scripts but doesn't approve them. No pipeline, amounts, phone numbers or settings.",
   crew: "Only the projects they're on and their own tasks.",
 };
 /** Old role names, from before the five roles. */
@@ -100,6 +101,7 @@ export const ACCESS: Record<Role, Record<Area, Access>> = {
   finance: { sales: "view", projects: "view", finance: "edit" },
   editor: { sales: "none", projects: "none", finance: "none" }, // Post production only (the API lets them reach nothing else)
   marketer: { sales: "none", projects: "own", finance: "none" }, // plus GET /ad-leads
+  strategist: { sales: "none", projects: "own", finance: "none" }, // sees every marketing client's content
   crew: { sales: "none", projects: "own", finance: "none" },
 };
 export const accessOf = (role: string, area: Area): Access => ACCESS[roleOf(role)][area];
@@ -154,6 +156,17 @@ export const CLIENT_CATEGORIES = ["Hospital", "Doctor / personal branding", "Rea
 export const ACCOUNT_STATUSES = ["active", "onboarding", "on_hold"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 export const ACCOUNT_STATUS_LABEL: Record<AccountStatus, string> = { active: "Active", onboarding: "Onboarding", on_hold: "On hold" };
+/** A post's script: who writes it, who approves it, and where it stands. */
+export const SCRIPT_ROLES: readonly Role[] = ["admin", "pm", "strategist"];
+export const SCRIPT_APPROVERS: readonly Role[] = ["admin", "pm"];
+export const SCRIPT_STATUSES = ["draft", "review", "changes", "approved"] as const;
+export type ScriptStatus = (typeof SCRIPT_STATUSES)[number];
+export const SCRIPT_STATUS_LABEL: Record<ScriptStatus, string> = { draft: "Draft", review: "In review", changes: "Changes asked", approved: "Approved" };
+export type ScriptPart = { id: string; label: string; text: string };
+export const NEW_SCRIPT_PARTS: ScriptPart[] = [{ id: "hook", label: "Hook", text: "" }, { id: "body", label: "Body", text: "" }, { id: "cta", label: "CTA", text: "" }];
+/** What a client always wants in their scripts, asked once per client. */
+export const SCRIPT_PREFS = { tone: "Tone", language: "Language", avoid: "Words to avoid", naming: "How names appear" } as const;
+export type ScriptPrefs = Partial<Record<keyof typeof SCRIPT_PREFS, string>>;
 export const PAYMENT_STATUSES = ["paid", "pending", "overdue"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = { paid: "Paid", pending: "Pending", overdue: "Overdue" };

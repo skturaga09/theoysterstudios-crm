@@ -1,10 +1,11 @@
-import type { ContentStatus } from "@pinnacle/shared";
+import type { ContentStatus, ScriptStatus } from "@pinnacle/shared";
 import { toast } from "@pinnacle/ui";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api } from "../lib/api";
 import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
+import { useCrm } from "./store";
 
 /** One post on a marketing client's content calendar. The table, calendar and kanban all read this one list. */
 export type ContentItem = {
@@ -26,6 +27,9 @@ export type ContentItem = {
   deadline?: string;
   rawUrl?: string;
   scriptUrl?: string;
+  /** Where its script in the CRM stands, and its latest approved version; set by the API. */
+  scriptStatus?: ScriptStatus;
+  scriptOk?: number;
   referenceUrl?: string;
   caption?: string;
   position?: number;
@@ -93,10 +97,19 @@ export async function addContent(item: Omit<ContentItem, "id" | "createdAt">) {
   }
 }
 
+/** Said in the warning, not a block: a client's reel or video goes to a shoot or an editor before its script is approved. */
+export function scriptWarning(c: ContentItem | undefined, patch: Partial<ContentItem>) {
+  if (!c || !["Reel", "Video"].includes(c.type) || c.scriptStatus === "approved" || c.scriptUrl || patch.scriptUrl) return;
+  const starts = (patch.status === "shooting" && c.status === "planning") || (patch.status === "editing" && (c.status === "planning" || c.status === "shooting"));
+  if (!starts && !(patch.editorId && patch.editorId !== c.editorId)) return;
+  if (useCrm.getState().companies.find((x) => x.id === c.companyId)?.business !== "marketing") return;
+  return c.scriptStatus ? "Its script isn't approved yet." : "It has no script yet.";
+}
+
 /** Changes a post everywhere at once, after a warning (`asked`: already shown); `undefined` clears a field. False if cancelled. */
 export async function updateContent(id: string, patch: Partial<Omit<ContentItem, "id" | "companyId" | "createdAt">>, asked?: boolean) {
   const was = useContent.getState().items.find((x) => x.id === id);
-  if (!asked && !(await confirmChange(was?.title ?? "this post", changesBetween(was, patch)))) return false;
+  if (!asked && !(await confirmChange(was?.title ?? "this post", changesBetween(was, patch), scriptWarning(was, patch)))) return false;
   const prev = useContent.getState().items;
   // The client's own columns change one by one, as in the API; "" clears one.
   const merged = (x: ContentItem) => patch.extra && { extra: Object.fromEntries(Object.entries({ ...x.extra, ...patch.extra }).filter(([, v]) => v)) };

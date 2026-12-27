@@ -3,7 +3,7 @@
  * deals, invoices, tasks and activity (see sync.ts); mutations update the screen first, then save to the API
  * and roll back if that fails. The inbox is still local-only until the channels are connected.
  */
-import { roleOf, DEFAULT_FINANCE, type FinanceSettings, accessOf, type Area, DEFAULT_TEMPLATES, projectFromDeal, leastBusy, type Templates, formatCompact, type Business, type BusinessView, type RoutingRule, type Stage, DEFAULT_PIPELINES, stageIn, type Pipelines } from "@pinnacle/shared";
+import { roleOf, SCRIPT_APPROVERS, SCRIPT_ROLES, DEFAULT_FINANCE, type FinanceSettings, accessOf, type Area, DEFAULT_TEMPLATES, projectFromDeal, leastBusy, type Templates, formatCompact, type Business, type BusinessView, type RoutingRule, type Stage, DEFAULT_PIPELINES, stageIn, type Pipelines } from "@pinnacle/shared";
 import { create } from "zustand";
 import {
   ACTIVITIES,
@@ -588,6 +588,10 @@ export const useIsEditor = () => roleOf(useMe().role) === "editor";
 export const useIsAdmin = () => roleOf(useMe().role) === "admin";
 export const useIsPm = () => roleOf(useMe().role) === "pm";
 export const useIsMarketer = () => roleOf(useMe().role) === "marketer";
+/** Performance marketers and content strategists: clients' content, without contacts, amounts or integrations (as in the API). */
+export const useWorksOnContent = () => ["marketer", "strategist"].includes(roleOf(useMe().role));
+export const useWritesScripts = () => SCRIPT_ROLES.includes(roleOf(useMe().role));
+export const useApprovesScripts = () => SCRIPT_APPROVERS.includes(roleOf(useMe().role));
 /** What my role may do in an area (the API enforces the same table). */
 export const useAccess = (area: Area) => accessOf(useMe().role, area);
 /** Only roles with full access to leads and clients hand them to someone else. */

@@ -2,7 +2,7 @@ import { CHANNEL_MONOGRAM, stageIn } from "@pinnacle/shared";
 import { useTheme, type CommandGroup } from "@pinnacle/ui";
 import { BookOpen, Building2, CheckSquare, Contrast, FileSignature, FileText, KanbanSquare, MessageSquare, Palette, Phone, Plus, User } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useAccess, useCrm, useIsEditor, useIsMarketer, useIsPm } from "../data/store";
+import { useAccess, useCrm, useIsEditor, useWorksOnContent, useIsPm } from "../data/store";
 import { useUi } from "../lib/ui-store";
 import { useNav } from "./nav";
 
@@ -12,7 +12,7 @@ export function useCommandGroups(): CommandGroup[] {
   const s = useCrm();
   const nav = useNav();
   const editor = useIsEditor();
-  const noSettings = [useIsPm(), useIsMarketer()].some(Boolean);
+  const noSettings = [useIsPm(), useWorksOnContent()].some(Boolean);
   const noSales = useAccess("sales") === "none";
   const go = (to: string) => navigate(to);
   const coName = (id?: string) => s.companies.find((c) => c.id === id)?.name ?? "";

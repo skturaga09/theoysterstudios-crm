@@ -116,6 +116,18 @@ const DAYS: Record<Role, { label: string; day: Day }> = {
       weekly: [<>Check <L to="/reports">Reports</L>: where leads came from and what converted.</>, "Post the client's monthly report task when it's done."],
     },
   },
+  strategist: {
+    label: "Content strategist",
+    day: {
+      morning: [<>Open <L to="/marketing">Marketing clients</L>: on each content calendar, the Script column shows what's still to write and what came back with changes.</>],
+      during: [
+        "Note what the client asked for under Client's input before you write, with who said it and when.",
+        "Write the hook, body and CTA, then Send for review. An admin or project manager approves it.",
+        "Changing an approved script sends it back to Draft, so agree on it first.",
+      ],
+      weekly: ["Check that next week's shoots have an approved script. Scripts PDF on the calendar prints the whole month."],
+    },
+  },
   crew: {
     label: "Team",
     day: {

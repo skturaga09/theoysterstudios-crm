@@ -29,7 +29,7 @@ import { useContentItems, type ContentItem } from "../../data/content";
 import { expenseClient } from "../../data/finance";
 import { invoiceStatus, isMarketingClient, isMarketingLead, retainerStatus } from "../../data/derive";
 import { ME_ID } from "../../data/seed";
-import { assignable, useAccess, useCanEdit, useCrm, useIsMarketer } from "../../data/store";
+import { assignable, useAccess, useCanEdit, useCrm, useWorksOnContent } from "../../data/store";
 import { ServiceCosts } from "../records/client";
 import type { Company, Contact } from "../../data/types";
 import { api } from "../../lib/api";
@@ -206,7 +206,7 @@ export function MarketingClientRoute() {
   const contact = useCrm((s) => s.contacts.find((x) => x.companyId === id));
   const canRun = useCanRun(c);
   const projectsAccess = useAccess("projects");
-  const marketer = useIsMarketer(); // content only: the API leaves out contacts, billing and the subscription
+  const marketer = useWorksOnContent(); // content only: the API leaves out contacts, billing and the subscription
   const [params, setParams] = useSearchParams();
   const asked = (params.get("tab") as Tab) || "overview";
   const tab = marketer && asked === "subscription" ? "overview" : asked;
@@ -336,7 +336,7 @@ function Overview({ c, canRun }: { c: Company; canRun: boolean }) {
   const toContent = <button onClick={() => setParams({ tab: "content" })} className="t-meta text-ink-3 hover:text-ink">Content calendar →</button>;
   const row = "grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2 py-1.5 fs-12.5";
   const canEditInfo = useCanEdit(c.ownerId);
-  const marketer = useIsMarketer();
+  const marketer = useWorksOnContent();
   const [editing, setEditing] = useState(false);
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
