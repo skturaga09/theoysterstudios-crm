@@ -10,6 +10,7 @@ import type { Db } from "mongodb";
 import { routeLead, type Business, type RoutingRule } from "@pinnacle/shared";
 import { storeMessage, type Doc } from "./db";
 import type { Fetch } from "./instagram";
+import { activeAdmins, notify } from "./notifications";
 
 export const GRAPH = "https://graph.facebook.com/v23.0";
 
@@ -21,8 +22,8 @@ export type LeadAdsIntegration = { _id: string; business?: Business; pageId: str
 
 async function graph<T>(f: Fetch, path: string, params: Record<string, string>, init?: RequestInit): Promise<T> {
   const res = await f(`${GRAPH}/${path}?${new URLSearchParams(params)}`, init);
-  const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
-  if (!res.ok || body.error) throw new Error(body.error?.message ?? `Meta returned ${res.status}`);
+  const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; code?: number; error_subcode?: number } };
+  if (!res.ok || body.error) throw new Error(body.error?.message ? `${body.error.message}${body.error.code ? ` (Meta code ${[body.error.code, body.error.error_subcode].filter(Boolean).join("/")})` : ""}` : `Meta returned ${res.status}`);
   return body;
 }
 
@@ -51,11 +52,12 @@ export function readLead(lead: Lead) {
   return { name, email: get("email")?.toLowerCase(), phone: get("phone_number"), city: get("city") ?? "", company: get("company_name"), body: `Lead form${from ? ` (${from})` : ""}\n\n${answers.join("\n")}` };
 }
 
-type Payload = { object?: string; entry?: { id?: string; changes?: { field?: string; value?: { leadgen_id?: string; page_id?: string; created_time?: number } }[] }[] };
+type Payload = { object?: string; entry?: { id?: string; changes?: { field?: string; value?: { leadgen_id?: string; form_id?: string; page_id?: string; created_time?: number } }[] }[] };
 
 /**
  * Each new lead once (Meta may send it twice): fetch it with the Page token and file it in Inbox. Someone who
- * fills a form again joins their earlier conversation (matched by email or phone).
+ * fills a form again joins their earlier conversation (matched by email or phone). When Meta won't give a lead's
+ * answers, the admins are told once, the other leads still go in, and the error makes Meta send that one again.
  */
 export async function handleLeadgen(db: Db, f: Fetch, payload: Payload) {
   if (payload.object !== "page") return { stored: 0 };
@@ -64,6 +66,7 @@ export async function handleLeadgen(db: Db, f: Fetch, payload: Payload) {
   const seen = db.collection<{ _id: string }>("seenMessages");
   const heard = new Set<string>();
   let stored = 0;
+  let failed: Error | undefined;
   for (const entry of payload.entry ?? []) {
     const la = pages.find((p) => p.pageId === entry.id); // only connected Pages
     if (!la) continue;
@@ -71,7 +74,15 @@ export async function handleLeadgen(db: Db, f: Fetch, payload: Payload) {
     for (const ch of entry.changes ?? []) {
       const id = ch.field === "leadgen" ? ch.value?.leadgen_id : undefined;
       if (!id || (await seen.findOne({ _id: `leadads:${id}` }))) continue; // Meta sends some twice
-      const lead = await graph<Lead>(f, id, { fields: "created_time,field_data,ad_name,campaign_name,form_id", access_token: la.pageToken });
+      let lead: Lead;
+      try {
+        lead = await graph<Lead>(f, id, { fields: "created_time,field_data,ad_name,campaign_name,form_id", access_token: la.pageToken });
+      } catch (e) {
+        failed = new Error(`Facebook lead ${id} (form ${ch.value?.form_id ?? "unknown"}): ${(e as Error).message}`);
+        const { upsertedCount } = await seen.updateOne({ _id: `leadads-missed:${id}` }, { $setOnInsert: { at: new Date().toISOString() } as never }, { upsert: true });
+        if (upsertedCount) await notify(db, await activeAdmins(db), { kind: "lead", text: `Facebook hasn't shared the details of a new lead from ${la.pageName}. The CRM keeps trying for a day; if it isn't in Inbox soon, look in Meta's Leads Centre (lead ${id})` });
+        continue;
+      }
       const l = readLead(lead);
       const at = lead.created_time ? new Date(lead.created_time).toISOString() : new Date().toISOString();
       const message = { id, direction: "in", body: l.body, at };
@@ -102,5 +113,6 @@ export async function handleLeadgen(db: Db, f: Fetch, payload: Payload) {
     }
   }
   if (heard.size) await integrations.updateMany({ _id: { $in: [...heard] } }, { $set: { lastEventAt: new Date().toISOString() } });
+  if (failed) throw failed;
   return { stored };
 }

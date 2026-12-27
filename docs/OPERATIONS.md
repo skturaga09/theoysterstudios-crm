@@ -42,6 +42,8 @@ A budget only alerts; it never stops the site.
 | Publish the current code | `firebase deploy --only functions,hosting` |
 | Change a secret (database password, admin or support emails) | `firebase functions:secrets:set MONGODB_URI` (or `ADMIN_EMAIL`, `SUPPORT_EMAILS`), then redeploy |
 | Restore the database | Firebase console → Firestore → `oyster-crm` → Disaster recovery: point-in-time (last 7 days) or a daily backup (kept 14 days) |
+| Undo a bad release | Website: Firebase console → Hosting → release history → Rollback. Backend: `git checkout <last good commit>`, then `firebase deploy --only functions,hosting` |
+| "Facebook hasn't shared the details of a new lead" | Meta refused that lead's answers. The CRM keeps being sent it for about 36 hours; if it never arrives, find it in Meta's Leads Centre by its lead id. The backend log line gives the form id and Meta's error code |
 | Instagram access | Renewed automatically by the `daily` function (03:00 IST). If Instagram shows "Needs attention", an admin clicks Reconnect on Settings → Integrations |
 | See backend logs | https://console.cloud.google.com/run → service `api` → Logs |
 | Run the tests against Firestore | `cd apps/api && pnpm test:firestore` (uses `oyster-crm-test`, never the live database) |

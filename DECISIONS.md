@@ -604,3 +604,9 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
   composers.tsx): name, due day and time, person, status, priority, approval, start, client and reminder. Admins and
   project managers edit any task; others only their own, and can't hand it on or change its client. A project's task
   stays with its project. Changing only the day keeps the time.
+
+## Getting ready for production, 27 Dec 2026
+- **Facebook leads Meta won't hand over:** when fetching a lead's answers fails, the admins get one notification with the
+  lead id, the other leads in the same delivery still go in, and the error still goes back so Meta sends that lead again.
+- **Content strategist** sees all marketing clients; a missing script approval only warns (client's decision).
+- Packages updated within their major versions to clear every known security warning (`pnpm audit --prod`).

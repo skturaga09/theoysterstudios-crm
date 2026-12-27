@@ -40,6 +40,7 @@ const fakeInstagram: typeof fetch = async (input, init) => {
   if (url.startsWith("https://graph.facebook.com/v23.0/1234567890123/subscribed_apps")) return ok({ success: true });
   if (url.startsWith("https://graph.facebook.com/v23.0/5550001112223?")) return ok({ id: "5550001112223", name: "Pinnacle", access_token: "PIN-PAGE-TOKEN" });
   if (url.startsWith("https://graph.facebook.com/v23.0/5550001112223/subscribed_apps")) return ok({ success: true });
+  if (url.startsWith("https://graph.facebook.com/v23.0/LEADGONE")) return new Response(JSON.stringify({ error: { message: "Unsupported request - method type: get", code: 100 } }), { status: 400 });
   if (url.startsWith("https://graph.facebook.com/v23.0/LEAD")) return ok({ id: "LEAD1", created_time: "2026-11-22T10:00:00+0000", campaign_name: "Wedding season", field_data: [{ name: "full_name", values: ["Ananya Rao"] }, { name: "email", values: ["Ananya@Example.com"] }, { name: "phone_number", values: ["+919800011122"] }, { name: "city", values: ["Mysuru"] }, { name: "wedding_date", values: ["Feb 2027"] }] });
   // Razorpay and WhatsApp Cloud API stand-ins: record the request bodies too.
   if (url === "https://api.razorpay.com/v1/payment_links") {
@@ -834,6 +835,15 @@ describe("api", () => {
     // The same person filling a form again joins their conversation.
     expect((await post(lead("LEAD2"))).json()).toEqual({ stored: 1 });
     expect((await call("GET", "/conversations")).json().filter((c: { channel: string }) => c.channel === "facebook")).toHaveLength(1);
+
+    // Meta won't give one lead's answers: it is asked to send it again, the admins hear once, and the others still go in.
+    const both = { object: "page", entry: [{ id: "1234567890123", changes: ["LEADGONE", "LEAD6"].map((id) => ({ field: "leadgen", value: { leadgen_id: id, form_id: "77" } })) }] };
+    expect((await post(both)).statusCode).toBe(500);
+    expect((await post(both)).statusCode).toBe(500);
+    expect(await deps.db.collection<{ _id: string }>("seenMessages").countDocuments({ _id: "leadads:LEAD6" })).toBe(1);
+    const told = await deps.db.collection("notifications").find({ text: /LEADGONE/ }).toArray();
+    expect(new Set(told.map((n) => n.memberId)).size).toBe(told.length);
+    expect(told.length).toBeGreaterThan(0);
 
     // Pinnacle's own Page: its leads are Marketing's, a separate lead even for the same person.
     const token = `EA${"x".repeat(60)}`;

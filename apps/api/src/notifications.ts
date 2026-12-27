@@ -20,7 +20,7 @@ export async function notify(db: Db, memberIds: (string | undefined)[], n: { kin
   await db.collection<Notification>("notifications").insertMany(enabled.map((memberId) => ({ _id: new ObjectId().toHexString(), memberId, ...n, at, read: false })));
 }
 
-const activeAdmins = async (db: Db) => (await db.collection<Doc>("members").find({ role: "admin", status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((m) => m._id);
+export const activeAdmins = async (db: Db) => (await db.collection<Doc>("members").find({ role: "admin", status: { $ne: "removed" } }, { projection: { _id: 1 } }).toArray()).map((m) => m._id);
 const CHANNEL: Record<string, string> = { instagram: "Instagram", gmail: "email", calendar: "a booking", whatsapp: "WhatsApp" };
 
 /**
