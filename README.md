@@ -44,7 +44,7 @@ Live at https://theoysterstudios-crm-staging.web.app. To publish the current cod
 firebase deploy --only functions,hosting
 ```
 
-That goes to staging. For production (https://crm.theoysterstudios.com, project `theoysterstudios-crm`) add
+That goes to staging. For production (https://theoysterstudios-crm.web.app, project `theoysterstudios-crm`) add
 `--project production`; the build picks the matching sign-in settings by itself.
 
 Secrets (database connection, admin and support emails) are in Google Secret Manager — see DECISIONS.md → Hosting.
