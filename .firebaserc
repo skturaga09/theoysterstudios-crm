@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "theoysterstudios-crm-staging"
+    "default": "theoysterstudios-crm-staging",
+    "production": "theoysterstudios-crm"
   }
 }
