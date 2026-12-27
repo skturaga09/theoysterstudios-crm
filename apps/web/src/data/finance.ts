@@ -50,6 +50,18 @@ export async function updateQuote(id: string, changes: Partial<Quote>, asked?: b
   return true;
 }
 
+/** Removes a draft; the caller asks first. False if refused. */
+export async function removeQuote(id: string) {
+  try {
+    if (!IS_DEMO) await api(`/quotes/${id}`, { method: "DELETE", confirmed: "asked" });
+  } catch (e) {
+    toast(`Couldn't delete it — ${(e as Error).message}`);
+    return false;
+  }
+  set((s) => ({ quotes: s.quotes.filter((q) => q.id !== id) }));
+  return true;
+}
+
 /** Accepting confirms the booking: the API sets the deal's value, schedule and stage; this mirrors it. False if cancelled. */
 export async function acceptQuote(q: Quote) {
   const booking = get().deals.find((d) => d.id === q.dealId);

@@ -1394,6 +1394,8 @@ export function buildApp({
     owned: true,
     scope: async (req) => ((await ownDealIds(req)) ? { ownerId: req.member._id } : undefined),
     check: async (_next, existing) => (existing?.status === "accepted" ? "An accepted quotation can't change — make a new one" : undefined),
+    // Once it has gone to the client it's a record of what was offered (and may be signed).
+    beforeDelete: async (q) => (q.status === "draft" ? undefined : "Only a draft quotation can be deleted"),
     after: async (q, req, existing) => {
       if (q.status === "sent" && existing?.status !== "sent") await followUpAfterQuote(q);
       await applyAcceptedQuote(q, req.member._id);

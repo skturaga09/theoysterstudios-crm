@@ -6,7 +6,8 @@ import { useNavigate } from "react-router";
 import { Link } from "react-router";
 import { ME_ID } from "../data/seed";
 import { AmountInput } from "./amount-input";
-import { assignable, leadOwners, defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign, useMe } from "../data/store";
+import { createQuote } from "../data/finance";
+import { assignable, canEditNow, leadOwners, defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign, useMe } from "../data/store";
 import type { Company, Contact, Deal, Invoice, Task } from "../data/types";
 import { api, save } from "../lib/api";
 import { useUi } from "../lib/ui-store";
@@ -429,7 +430,8 @@ function CompanyPicker({ id, label, value, onChange, placeholder, autoFocus, opt
   );
 }
 
-function ClientSearch({ value, onChange, required }: { value: string; onChange: (dealId: string) => void; required?: boolean }) {
+/** `only`: the leads that can be chosen, when not all of them. */
+function ClientSearch({ value, onChange, required, only }: { value: string; onChange: (dealId: string) => void; required?: boolean; only?: (d: Deal) => boolean }) {
   const s = useCrm();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
@@ -437,7 +439,7 @@ function ClientSearch({ value, onChange, required }: { value: string; onChange: 
   const picked = s.deals.find((d) => d.id === value);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = words.length
-    ? s.deals
+    ? (only ? s.deals.filter(only) : s.deals)
         .map((d) => ({ d, l: label(d) }))
         .filter(({ l }) => words.every((w) => [l.client, l.service, l.person].some((x) => x?.toLowerCase().includes(w))))
         .sort((a, b) => a.l.client.localeCompare(b.l.client))
@@ -532,6 +534,41 @@ function LogCallForm({ dealId, onDone }: { dealId?: string; onDone: () => void }
       <Field label="Notes">
         <Textarea autoFocus value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What was agreed, and what happens next?" />
       </Field>
+    </form>
+  );
+}
+
+/* ---------- New quotation: for a lead, so the client accepting it confirms that booking ---------- */
+function NewQuoteForm({ onDone }: { onDone: () => void }) {
+  const s = useCrm();
+  const navigate = useNavigate();
+  const [dealId, setDealId] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      id="composer-form"
+      className="flex flex-col gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const deal = s.deals.find((d) => d.id === dealId);
+        if (!deal) return setError("Choose the client first.");
+        setBusy(true);
+        try {
+          const q = await createQuote({ deal, companyId: deal.companyId, business: deal.business ?? "photography" });
+          onDone();
+          navigate(`/quotes/${q.id}`);
+        } catch (err) {
+          setError(`Couldn't start the quotation — ${(err as Error).message}`);
+          setBusy(false);
+        }
+      }}
+    >
+      <ClientSearch value={dealId} onChange={(id) => { setDealId(id); setError(undefined); }} required only={(d) => d.stage !== "lost" && canEditNow(d.ownerId)} />
+      <p className="t-meta m-0 text-ink-3">Next, you add packages or your own items, check the payment plan and send it. When the client accepts, their booking is confirmed.</p>
+      <p className="t-meta m-0 text-ink-3">New client, or not in the list? <button type="button" className="text-ink underline" onClick={() => useUi.getState().openComposer("deal")}>Add them as a lead first</button>.</p>
+      {error && <p role="alert" className="t-meta m-0 text-risk">{error}</p>}
     </form>
   );
 }
@@ -851,8 +888,8 @@ function NewContactForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-const TITLES = { deal: "New lead", task: "Add task", call: "Log a conversation", invoice: "New invoice", company: "New company", contact: "New contact" } as const;
-const SUBMIT = { deal: "Add lead", task: "Add task", call: "Log call", invoice: "Create draft invoice", company: "Add company", contact: "Add contact" } as const;
+const TITLES = { deal: "New lead", task: "Add task", call: "Log a conversation", invoice: "New invoice", quote: "New quotation", company: "New company", contact: "New contact" } as const;
+const SUBMIT = { deal: "Add lead", task: "Add task", call: "Log call", invoice: "Create draft invoice", quote: "Start quotation", company: "Add company", contact: "Add contact" } as const;
 
 export function Composers() {
   const c = useUi((s) => s.composer);
@@ -861,7 +898,7 @@ export function Composers() {
   const finance = useAccess("finance");
   const close = () => useUi.getState().closeComposer();
   // The API refuses these for the role anyway; say so up front instead of after filling the form in.
-  const blocked = c && ((["deal", "company", "contact", "call"].includes(c.kind) && sales !== "edit" && sales !== "own") || (c.kind === "invoice" && finance !== "edit"));
+  const blocked = c && ((["deal", "company", "contact", "call", "quote"].includes(c.kind) && sales !== "edit" && sales !== "own") || (c.kind === "invoice" && finance !== "edit"));
   return (
     <Sheet
       open={!!c}
@@ -881,6 +918,7 @@ export function Composers() {
       {!blocked && c?.kind === "task" && (c.taskId ? <EditTaskForm key={c.taskId} id={c.taskId} onDone={close} /> : <NewTaskForm dealId={c.dealId} onDone={close} />)}
       {!blocked && c?.kind === "call" && <LogCallForm dealId={c.dealId} onDone={close} />}
       {!blocked && c?.kind === "invoice" && <NewInvoiceForm key={c.invoiceId ?? "new"} dealId={c.dealId} invoiceId={c.invoiceId} onDone={close} />}
+      {!blocked && c?.kind === "quote" && <NewQuoteForm onDone={close} />}
       {!blocked && c?.kind === "company" && <NewCompanyForm onDone={close} />}
       {!blocked && c?.kind === "contact" && <NewContactForm onDone={close} />}
     </Sheet>

@@ -1,6 +1,6 @@
 import { CHANNEL_MONOGRAM, stageIn } from "@pinnacle/shared";
 import { useTheme, type CommandGroup } from "@pinnacle/ui";
-import { BookOpen, Building2, CheckSquare, Contrast, FileText, KanbanSquare, MessageSquare, Palette, Phone, Plus, User } from "lucide-react";
+import { BookOpen, Building2, CheckSquare, Contrast, FileSignature, FileText, KanbanSquare, MessageSquare, Palette, Phone, Plus, User } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useAccess, useCrm, useIsEditor, useIsMarketer, useIsPm } from "../data/store";
 import { useUi } from "../lib/ui-store";
@@ -42,6 +42,7 @@ export function useCommandGroups(): CommandGroup[] {
         { id: "a-call", label: "Log call", icon: <Phone strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("call") },
         { id: "a-company", label: "New client", icon: <Building2 strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("company") },
         { id: "a-contact", label: "New contact", icon: <User strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("contact") },
+        { id: "a-quote", label: "New quotation", icon: <FileSignature strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("quote") },
         { id: "a-invoice", label: "New invoice", icon: <FileText strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("invoice") },
         ]),
         { id: "a-task", label: "Add task", icon: <CheckSquare strokeWidth={1.5} />, onSelect: () => useUi.getState().openComposer("task") },

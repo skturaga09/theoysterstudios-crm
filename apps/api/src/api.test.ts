@@ -1297,6 +1297,9 @@ describe("api", () => {
     // A quotation accepted later sets the booked part; what was added stays on top.
     const q = (await call("POST", "/quotes", { companyId: co.id, dealId: d.id, ownerId: "sr", business: "photography", validUntil: "2027-12-31", lines: [{ desc: "Event", sac: "998383", qty: 1, ratePaise: 200_00 }], schedule: [] })).json();
     await call("PATCH", `/quotes/${q.id}`, { status: "accepted" });
+    expect((await call("DELETE", `/quotes/${q.id}`)).statusCode).toBe(409); // kept: the client agreed to it
+    const draft = (await call("POST", "/quotes", { companyId: co.id, dealId: d.id, ownerId: "sr", business: "photography", validUntil: "2027-12-31" })).json();
+    expect((await call("DELETE", `/quotes/${draft.id}`)).statusCode).toBe(204);
     expect((await call("GET", `/deals/${d.id}`)).json().valuePaise).toBe(230_00);
     await call("PUT", `/deals/${d.id}/extras`, { extras: [] });
     expect((await call("GET", `/deals/${d.id}`)).json().valuePaise).toBe(200_00);

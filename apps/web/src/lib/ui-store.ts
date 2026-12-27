@@ -1,7 +1,7 @@
 import type { Business } from "@pinnacle/shared";
 import { create } from "zustand";
 
-type Composer = "deal" | "task" | "call" | "invoice" | "company" | "contact";
+type Composer = "deal" | "task" | "call" | "invoice" | "quote" | "company" | "contact";
 
 /** Small UI state: open sheets, the screen's create action, the Won pulse. */
 interface UiState {

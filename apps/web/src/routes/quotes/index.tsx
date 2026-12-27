@@ -8,10 +8,11 @@ import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
-import { acceptQuote, sacFor, updateQuote } from "../../data/finance";
-import { useCanEdit, useCrm } from "../../data/store";
+import { acceptQuote, removeQuote, sacFor, updateQuote } from "../../data/finance";
+import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import type { Quote } from "../../data/types";
-import { usePref } from "../../lib/hooks";
+import { useCreateAction, usePref } from "../../lib/hooks";
+import { useUi } from "../../lib/ui-store";
 import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const STATUS_LABEL: Record<Quote["status"], string> = { draft: "Draft", sent: "Sent", accepted: "Accepted", declined: "Declined" };
@@ -19,10 +20,13 @@ const STATUS_TONE: Record<Quote["status"], "mute" | "warn" | "ok" | "risk"> = { 
 const rupees = (paise: number) => (paise ? String(paise / 100) : "");
 const toPaise = (v: string) => parseRupees(v) ?? 0; // exact rupees ("58,950"); "2.5L", "75k" also work
 
-/** Every quotation, newest first. New ones start from a lead (deal page → New quotation). */
+/** Every quotation, newest first. New ones start here or on the lead. */
 export function QuotesRoute() {
   const s = useCrm();
   const [show, setShow] = usePref<"open" | "all">("quotes.show", "open");
+  const canCreate = ["edit", "own"].includes(useAccess("sales"));
+  const create = () => useUi.getState().openComposer("quote");
+  useCreateAction(canCreate ? create : undefined);
   const quotes = s.quotes.filter((q) => show === "all" || q.status === "draft" || q.status === "sent").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return (
     <>
@@ -32,10 +36,15 @@ export function QuotesRoute() {
           { label: "Awaiting the client", value: s.quotes.filter((q) => q.status === "sent").length, tone: "signal" },
           { label: "Drafts", value: s.quotes.filter((q) => q.status === "draft").length },
         ]}
-        actions={<Segmented label="Show" value={show} onChange={setShow} options={[{ value: "open", label: "Open" }, { value: "all", label: "All" }]} />}
+        actions={
+          <>
+            <Segmented label="Show" value={show} onChange={setShow} options={[{ value: "open", label: "Open" }, { value: "all", label: "All" }]} />
+            {canCreate && <Button variant="ink" size="sm" onClick={create}><Plus strokeWidth={1.5} /> New quotation</Button>}
+          </>
+        }
       />
       {!quotes.length ? (
-        <EmptyState icon={FileSignature} title="No quotations yet" body="Open a lead and choose New quotation: pick packages, adjust the price, and print it or save it as a PDF to send." />
+        <EmptyState icon={FileSignature} title={s.quotes.length ? "No open quotations" : "No quotations yet"} body={s.quotes.length ? "Accepted and declined ones are under All." : "Choose the client, pick packages, adjust the price, then send it for signing or save it as a PDF."} />
       ) : (
         <ul className="m-0 list-none border-t border-line p-0">
           {quotes.map((q) => {
@@ -165,6 +174,12 @@ export function QuoteRoute() {
               <Button variant="ink" disabled={!q.lines.length} onClick={async () => (await acceptQuote(q)) && toast(deal ? `Accepted — ${deal.title} is confirmed` : "Accepted")}>
                 Client accepted
               </Button>
+            )}
+            {!locked && q.status === "draft" && (
+              <Button variant="ghost" className="text-risk" onClick={async () => {
+                const sure = await confirmDialog({ title: `Delete quotation ${q.number}?`, body: <p className="m-0">This draft for {co?.name ?? "the client"} is removed; the lead stays. <b className="text-risk">This can't be undone.</b></p>, confirm: "Delete draft" });
+                if (sure && (await removeQuote(q.id))) { toast(`${q.number} deleted`); navigate("/quotes", { replace: true }); }
+              }}><Trash2 strokeWidth={1.5} /> Delete draft</Button>
             )}
             {!locked && q.status === "sent" && <Button variant="ghost" onClick={() => void set({ status: "declined" })}>Declined</Button>}
           </>
