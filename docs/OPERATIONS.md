@@ -2,30 +2,18 @@
 
 Project: `theoysterstudios-crm-staging` (Firebase, Blaze plan). Live site: https://theoysterstudios-crm-staging.web.app
 
-## One-time setup: alerts (about 10 minutes, Google Cloud console)
+## Alerts (emailed to the project owner, never shown in the CRM)
 
-Alerts go to the project owner's email. They live in Google Cloud, never in the CRM.
+Set up on production (`theoysterstudios-crm`) on 28 Dec 2026:
 
-### 1. Budget alert: tells you if costs climb
+- **Budget:** ₹1,000 a month, emails at 50%, 90% and 100%. It only alerts; it never stops the site. Change it in Cloud
+  Billing → Budgets & alerts. (Staging has Firebase's own ₹25 one.)
+- **Site down:** "CRM is up" opens `/api/healthz` every 5 minutes from several countries; "CRM is down" emails when two or
+  more places can't reach it. Change it in Cloud Monitoring → Uptime checks / Alerting.
 
-1. Open https://console.cloud.google.com/billing and pick the billing account linked to the project.
-2. **Budgets & alerts → Create budget**.
-3. Scope: project **theoysterstudios-crm-staging**.
-4. Amount: a monthly figure you'd never expect to reach, e.g. **₹1,000**.
-5. Thresholds: **50%, 90%, 100%** of actual spend; tick "Email alerts to billing admins".
+Still to set up, if wanted:
 
-A budget only alerts; it never stops the site.
-
-### 2. Down alert: tells you if the site stops answering
-
-1. Open https://console.cloud.google.com/monitoring/uptime → **Create uptime check**.
-2. Protocol **HTTPS**, host `theoysterstudios-crm-staging.web.app`, path `/api/healthz`, check every **5 minutes**.
-3. Response must contain `"ok":true`.
-4. Create the alert it offers, with your email as the notification channel.
-
-`/api/healthz` answers only after the backend has reached the database, so this also catches database trouble.
-
-### 3. Error alert: tells you if the backend starts failing
+### Error alert: tells you if the backend starts failing
 
 1. Open https://console.cloud.google.com/logs/query and run:
    ```
