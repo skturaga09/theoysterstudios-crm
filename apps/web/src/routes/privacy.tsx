@@ -48,6 +48,10 @@ export function PrivacyPage() {
           It is stored on Google Cloud servers in Mumbai, India, and can be seen only by our team members who sign in to our system. The companies that run
           that infrastructure process it for us under their own security and privacy terms.
         </p>
+        <p>
+          When we write scripts for a client, our team may use Google's Gemini to prepare a first draft. It is sent the client's name, what they asked for and
+          earlier approved scripts, never their messages with us; phone numbers and email addresses are taken out first. This may be processed outside India.
+        </p>
 
         <h2>How long we keep it</h2>
         <p>

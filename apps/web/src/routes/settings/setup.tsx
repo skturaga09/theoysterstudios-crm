@@ -76,6 +76,7 @@ type Keys = {
   metaAppSecretSaved: boolean;
   /** Pasted into Meta so it can prove it's talking to this CRM; shown to admins. */
   webhookVerifyToken: string;
+  geminiKeySaved: boolean;
   razorpayKeyId: string;
   razorpayKeySecretSaved: boolean;
   razorpayWebhookSecretSaved: boolean;
@@ -93,6 +94,7 @@ type KeyField =
   | "instagramAppId"
   | "instagramAppSecret"
   | "metaAppSecret"
+  | "geminiKey"
   | "razorpayKeyId"
   | "razorpayKeySecret"
   | "razorpayWebhookSecret"
@@ -271,6 +273,31 @@ const razorpaySteps = (site: string): Step[] => [
   { id: "r-test", title: "Make one ₹1 test payment", body: <>Mark a ₹1 test invoice as sent, click <strong>Payment link</strong>, pay with the test card or UPI details Razorpay shows. The invoice should turn <strong>Paid</strong> within a minute, once. The test invoice used a real number in the GST series: raise a credit note for it.</> },
   { id: "r-live", title: "Go live", body: <>Switch Razorpay to <strong>Live mode</strong>, generate Live keys (rzp_live_…) and add the webhook again — Test and Live webhooks are separate. Paste the Live Key ID, Key secret and webhook secret below, over the test ones.</> },
 ];
+
+const geminiSteps: Step[] = [
+  { id: "ai-key", title: "Create a Gemini key", body: <>aistudio.google.com, signed in with the studio's own Google account → <strong>Get API key</strong> → Create API key.</> },
+  { id: "ai-paid", title: "Turn on the paid plan", body: <>In AI Studio, set up billing for that key's project. Don't skip this: on the free plan Google may use your clients' notes and scripts to improve its products, and people may read them.</> },
+  { id: "ai-cap", title: "Set a monthly limit", body: <>AI Studio → <strong>Spend</strong> → Monthly spend cap → Edit spend cap. A draft usually costs a few rupees at most.</> },
+  { id: "ai-try", title: "Paste the key below and try five scripts", body: <>Open a post on a client's content calendar → Script → <strong>Draft with AI</strong>. Try every language you use, and read each draft closely.</> },
+];
+
+/** The studio's Gemini key, which turns on "Draft with AI" on scripts. */
+export function GeminiSetup({ state }: { state: SetupState }) {
+  return (
+    <div className="mt-4">
+      <p className="t-meta m-0 mb-3 text-ink-3">For the studio's owner · about 10 minutes. Paste the key only here — never send it to anyone.</p>
+      <Steps steps={geminiSteps} done={state.done} toggle={state.toggle} />
+      <KeysForm keys={state.keys} onSaved={state.setKeys} fields={[{ key: "geminiKey", label: "Gemini key", secret: true, placeholder: "Paste the key from AI Studio" }]} />
+      <Troubleshooting
+        items={[
+          ["“Google didn't accept the Gemini key”", "A new key can take a minute to work. If it still fails, create another one and paste it here."],
+          ["“Gemini has reached its limit”", "The monthly limit in AI Studio is used up, or too many drafts were asked for at once."],
+          ["To turn AI off, or if the key may have leaked", "Delete the key in AI Studio: it stops at once. Paste a new one here to start again."],
+        ]}
+      />
+    </div>
+  );
+}
 
 export const setupProgress = (state: SetupState, kind: "google" | "meta" | "whatsapp" | "razorpay" | "leadads") => {
   const steps = kind === "google" ? googleSteps("") : kind === "meta" ? metaSteps("", "") : kind === "whatsapp" ? whatsappSteps("", "") : kind === "leadads" ? leadAdsSteps("", "") : razorpaySteps("");

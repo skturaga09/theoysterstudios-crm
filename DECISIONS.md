@@ -610,3 +610,14 @@ mirror the M3 API, so wiring the API swaps the data source, not the screens.
   lead id, the other leads in the same delivery still go in, and the error still goes back so Meta sends that lead again.
 - **Content strategist** sees all marketing clients; a missing script approval only warns (client's decision).
 - Packages updated within their major versions to clear every known security warning (`pnpm audit --prod`).
+
+## Draft with AI on scripts, 28 Dec 2026
+- **Google Gemini on the studio's own paid account.** An admin pastes the key in Settings → Integrations; until then the
+  button isn't shown. The key is never sent back to the browser. The free plan is ruled out: Google may use what is sent.
+- One call from the server (`apps/api/src/gemini.ts`, Interactions API, `gemini-3.8-flash`, `store: false` so Google keeps no
+  copy). It sends the post, the client's name, input and preferences, the text on screen and up to 3 approved scripts of that
+  client. Phone numbers and emails are taken out; CRM amounts, contacts and chats are never sent.
+- **A draft is only a suggestion:** nothing is saved until the writer uses it and presses Save, and it still needs approval.
+  The script shows who asked for an AI draft, and approving warns about [check: …] notes that are left.
+- 50 drafts a day for the whole studio (`AI_DRAFTS_A_DAY`), on top of the monthly limit set at Google.
+- Not yet tried against the real Gemini: that needs the client's key.

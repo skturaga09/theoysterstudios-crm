@@ -148,6 +148,8 @@ export const ScriptInputSchema = z.object({
 export const ScriptCommentSchema = z.object({ text: longText(2000) });
 export const SendScriptSchema = z.object({ rev, to: z.array(id).min(1, "Choose who should review it").max(30) });
 export const DecideScriptSchema = z.object({ rev, decision: z.enum(["approved", "changes"]), note: z.string().trim().max(2000).default("") }).refine((d) => d.decision === "approved" || d.note, "Say what should change");
+/** Asks Gemini for a draft of what's on screen; `ask` is what the writer wants different. Saves nothing. */
+export const DraftScriptSchema = z.object({ parts: SaveScriptSchema.shape.parts, ask: z.string().trim().max(500).default("") });
 const pref = z.string().trim().max(500).default("");
 export const ScriptPrefsSchema = z.object({ tone: pref, language: pref, avoid: pref, naming: pref });
 
@@ -322,6 +324,7 @@ export const IntegrationKeysSchema = z.object({
   instagramAppId: optionalField(z.string().regex(/^\d{6,25}$/, "An Instagram App ID is a long number")),
   instagramAppSecret: optionalField(z.string().regex(/^[a-f0-9]{32}$/i, "An Instagram App secret is 32 letters and numbers")),
   metaAppSecret: optionalField(z.string().regex(/^[a-f0-9]{32}$/i, "A Meta App secret is 32 letters and numbers")),
+  geminiKey: optionalField(z.string().regex(/^[\w.-]{20,200}$/, "Paste the whole Gemini key, without spaces")),
   razorpayKeyId: optionalField(z.string().regex(/^rzp_(test|live)_[A-Za-z0-9]{8,32}$/, "A Razorpay Key ID starts rzp_live_ (or rzp_test_)")),
   razorpayKeySecret: optionalField(z.string().regex(/^[A-Za-z0-9]{16,64}$/, "A Razorpay Key secret is letters and numbers")),
   razorpayWebhookSecret: optionalField(z.string().min(8, "Use at least 8 characters").max(200)),

@@ -122,6 +122,7 @@ const DAYS: Record<Role, { label: string; day: Day }> = {
       morning: [<>Open <L to="/marketing">Marketing clients</L>: on each content calendar, the Script column shows what's still to write and what came back with changes.</>],
       during: [
         "Note what the client asked for under Client's input before you write, with who said it and when.",
+        "Draft with AI writes a first version from the client's input, once an admin has set it up. Check every fact, and fill in each [check: …] before you send it.",
         "Write the hook, body and CTA, then Send for review. An admin or project manager approves it.",
         "Changing an approved script sends it back to Draft, so agree on it first.",
       ],

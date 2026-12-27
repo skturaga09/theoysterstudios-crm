@@ -1,14 +1,14 @@
 import { parseRupees, CHANNEL_LABEL, CHANNELS, DEFAULT_NOTIFICATION_PREFERENCES, formatCompact, gstState, parseCsv, toCsv, type Channel, type NotificationKind, type NotificationPreferences, type RoutingRule, BUSINESS_LABEL, BUSINESSES, type Business, type PipelineStage, type Pipelines } from "@pinnacle/shared";
 import type { Workspace } from "@pinnacle/shared/schemas";
 import { Button, ChannelChip, cn, confirmDialog, Input, Pill, Segmented, Select, toast, CHANNEL_ICON } from "@pinnacle/ui";
-import { ArrowDown, ArrowRight, ArrowUp, Download, Plus, RefreshCw, Trash2, Unplug, Upload } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Download, Plus, RefreshCw, Sparkles, Trash2, Unplug, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useSearchParams } from "react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { CHANNEL_STATUS, type ChannelStatus } from "../../data/seed";
 import { IS_DEMO } from "../../lib/demo";
 import { channelsFrom, type IntegrationStatus } from "../../data/sync";
-import { GoogleAccounts, GoogleSetup, LeadAdsSetup, MetaSetup, RazorpaySetup, setupProgress, useSetupState, WhatsAppSetup } from "./setup";
+import { GeminiSetup, GoogleAccounts, GoogleSetup, LeadAdsSetup, MetaSetup, RazorpaySetup, setupProgress, useSetupState, WhatsAppSetup } from "./setup";
 import { leadOwners, defaultOwnerId, useCrm, useMe, useWorkspace } from "../../data/store";
 import type { Company, Contact } from "../../data/types";
 import { api, ApiError } from "../../lib/api";
@@ -281,7 +281,7 @@ export function IntegrationsRoute() {
   const setup = useSetupState();
   const [params] = useSearchParams();
   // Which channel's setup steps are open; ?setup=google|meta opens the first channel that uses it.
-  const [open, setOpen] = useState<Channel | "razorpay" | undefined>(() => {
+  const [open, setOpen] = useState<Channel | "razorpay" | "gemini" | undefined>(() => {
     if (params.get("setup") === "razorpay") return "razorpay";
     return (Object.keys(SETUP_FOR) as Channel[]).find((c) => SETUP_FOR[c] === params.get("setup"));
   });
@@ -427,6 +427,24 @@ export function IntegrationsRoute() {
             )}
           </div>
           {open === "razorpay" && <RazorpaySetup state={setup} ready={!!status?.razorpay.ready} webhook={!!status?.razorpay.webhook} />}
+        </li>
+        <li className="border-b border-line py-5">
+          <div className="flex flex-wrap items-start gap-4">
+            <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-control border border-line-2 bg-surface"><Sparkles size={18} strokeWidth={1.5} /></span>
+            <div className="min-w-0 flex-1 basis-[260px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="t-dense m-0 font-medium">Google Gemini</h3>
+                <Pill tone={setup.keys?.geminiKeySaved ? "ok" : "mute"} dot={!!setup.keys?.geminiKeySaved}>{setup.keys?.geminiKeySaved ? "Key saved" : "Not connected"}</Pill>
+              </div>
+              <p className="t-meta m-0 mt-1 max-w-[60ch] text-ink-2">Draft with AI: a first draft of a script from the client's input. A person always edits and approves it.</p>
+            </div>
+            {isAdmin && (
+              <Button size="sm" variant={open === "gemini" ? "ghost" : "ink"} aria-expanded={open === "gemini"} onClick={() => setOpen(open === "gemini" ? undefined : "gemini")}>
+                {open === "gemini" ? "Hide" : setup.keys?.geminiKeySaved ? "Manage" : "Set up"}
+              </Button>
+            )}
+          </div>
+          {open === "gemini" && <GeminiSetup state={setup} />}
         </li>
       </ul>
       {IS_DEMO && <p className="t-meta mt-4 text-ink-3">Demo: connection status here is sample data.</p>}

@@ -1,9 +1,11 @@
-import { DecideScriptSchema, SaveScriptSchema, ScriptCommentSchema, ScriptInputSchema, ScriptPrefsSchema, SendScriptSchema } from "@pinnacle/shared/schemas";
-import { NEW_SCRIPT_PARTS, roleOf, SCRIPT_APPROVERS, SCRIPT_ROLES, type ScriptPart, type ScriptPrefs, type ScriptStatus } from "@pinnacle/shared";
+import { DecideScriptSchema, DraftScriptSchema, SaveScriptSchema, ScriptCommentSchema, ScriptInputSchema, ScriptPrefsSchema, SendScriptSchema } from "@pinnacle/shared/schemas";
+import { istDay, NEW_SCRIPT_PARTS, roleOf, SCRIPT_APPROVERS, SCRIPT_ROLES, type ScriptPart, type ScriptPrefs, type ScriptStatus } from "@pinnacle/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { MongoServerError, ObjectId, type Db, type Filter, type UpdateFilter } from "mongodb";
 import type { Member } from "./auth";
 import type { Doc } from "./db";
+import { AI_DRAFTS_A_DAY, DraftError, draftScript, type GeminiKeys } from "./gemini";
+import type { Fetch } from "./instagram";
 import { notify } from "./notifications";
 
 /** Names are kept with each entry, so the history still reads right after someone leaves. */
@@ -21,6 +23,8 @@ type Script = {
   versions: Version[];
   reviewers: string[];
   edited?: By;
+  /** Who last asked Gemini for a draft: whoever approves should know, and check the facts. */
+  ai?: By;
 };
 
 const same = (a: ScriptPart[], b?: ScriptPart[]) => JSON.stringify(a) === JSON.stringify(b);
@@ -31,7 +35,7 @@ const newId = () => new ObjectId().toHexString();
  * comment; only admins and project managers approve. Anyone else who sees the post (its editor, crew) gets the latest
  * approved script and nothing more. `visible` is the content calendar's own rule for who sees which posts.
  */
-export function scriptRoutes(app: FastifyInstance, { db, visible }: { db: Db; visible: (req: FastifyRequest) => Promise<Filter<Doc>> }) {
+export function scriptRoutes(app: FastifyInstance, { db, visible, fetch: f, keys }: { db: Db; visible: (req: FastifyRequest) => Promise<Filter<Doc>>; fetch: Fetch; keys: () => Promise<GeminiKeys> }) {
   const scripts = db.collection<Script>("scripts");
   const content = db.collection<Doc>("content");
   const companies = db.collection<Doc>("companies");
@@ -86,7 +90,7 @@ export function scriptRoutes(app: FastifyInstance, { db, visible }: { db: Db; vi
     const post = await postOf(req);
     if (!post) return reply.code(404).send({ error: "Not found" });
     const s = (await scripts.findOne({ _id: post._id })) ?? blank(post);
-    if (writes(req)) return { ...out(s), prefs: await prefsOf(s.companyId) };
+    if (writes(req)) return { ...out(s), prefs: await prefsOf(s.companyId), canDraft: !!(await keys()).geminiKey };
     const ok = s.versions.findLast((v) => v.decision === "approved");
     if (!ok) return reply.code(404).send({ error: "This script isn't approved yet" });
     return { id: s._id, companyId: s.companyId, status: "approved", parts: ok.parts, versions: [ok], changing: s.status !== "approved" };
@@ -101,6 +105,35 @@ export function scriptRoutes(app: FastifyInstance, { db, visible }: { db: Db; vi
     // An approved script that changes has to be approved again; the approved copy stays with the editor until then.
     const saved = await change(post, rev, { $set: { parts, edited: by(req), ...(s.status === "approved" && { status: "draft" }) } });
     return saved ? out(saved) : stale(post, reply);
+  });
+
+  /** A draft from Gemini for the writer to use or not. Only who asked is kept. */
+  app.post<{ Params: { id: string } }>("/scripts/:id/draft", { preHandler: writersOnly }, async (req, reply) => {
+    const { parts, ask } = DraftScriptSchema.parse(req.body);
+    const post = await postOf(req);
+    if (!post) return reply.code(404).send({ error: "Not found" });
+    const { geminiKey } = await keys();
+    if (!geminiKey) return reply.code(409).send({ error: "Draft with AI isn't set up yet" });
+    const s = await open(post);
+    const used = await db.collection<{ _id: string; seq: number }>("counters").findOneAndUpdate({ _id: `ai:${istDay(new Date())}` }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after" });
+    if (used!.seq > AI_DRAFTS_A_DAY) return reply.code(429).send({ error: `The studio has used today's ${AI_DRAFTS_A_DAY} AI drafts. Try again tomorrow.` });
+    const client = await companies.findOne({ _id: s.companyId }, { projection: { name: 1 } });
+    const approved = (await scripts.find({ companyId: s.companyId }).toArray())
+      .filter((x) => x._id !== s._id)
+      .flatMap((x) => x.versions.findLast((v) => v.decision === "approved") ?? [])
+      .sort((a, b) => b.decided!.at.localeCompare(a.decided!.at));
+    try {
+      const draft = await draftScript(f, geminiKey, {
+        client: String(client?.name ?? ""), title: String(post.title), type: String(post.type ?? ""), person: String(post.person ?? ""),
+        prefs: await prefsOf(s.companyId), inputs: s.inputs, examples: approved.slice(0, 3).map((v) => v.parts), parts, ask,
+      });
+      const ai = by(req);
+      await scripts.updateOne({ _id: s._id }, { $set: { ai } });
+      return { ...draft, ai };
+    } catch (e) {
+      if (!(e instanceof DraftError)) throw e;
+      return reply.code(502).send({ error: e.message });
+    }
   });
 
   app.post<{ Params: { id: string } }>("/scripts/:id/send", { preHandler: writersOnly }, async (req, reply) => {

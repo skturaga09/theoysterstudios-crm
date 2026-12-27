@@ -65,6 +65,7 @@ import { feedFor, toIcs } from "./calendar";
 import { portalView, type PortalLink } from "./portal";
 import { deletePhoto, fromDataUrl, savePhoto, type Photo } from "./photos";
 import { deleteStaffFiles, readStaffFile, saveStaffFile, type StaffFile } from "./staff";
+import type { GeminiKeys } from "./gemini";
 import { scriptRoutes } from "./scripts";
 import { LEADADS_DOC, connectPage, handleLeadgen, type LeadAdsIntegration } from "./leadads";
 import { createCreditNote, createInvoice, financialYear, nextNumber } from "./invoices";
@@ -280,6 +281,7 @@ export function buildApp({
     metaAppSecretSaved: !!k?.metaAppSecret,
     // Not a secret from admins: they paste it into Meta so Meta can prove it's talking to this CRM.
     webhookVerifyToken: String(k?.webhookVerifyToken ?? ""),
+    geminiKeySaved: !!k?.geminiKey,
     razorpayKeyId: String(k?.razorpayKeyId ?? ""),
     razorpayKeySecretSaved: !!k?.razorpayKeySecret,
     razorpayWebhookSecretSaved: !!k?.razorpayWebhookSecret,
@@ -289,7 +291,7 @@ export function buildApp({
     whatsappReminderTemplate: String(k?.whatsappReminderTemplate ?? ""),
     whatsappTemplateLanguage: String(k?.whatsappTemplateLanguage ?? ""),
   });
-  const getKeys = async () => ((await setupCol.findOne({ _id: "keys" })) ?? {}) as SetupKeys & RazorpayKeys & WhatsAppKeys;
+  const getKeys = async () => ((await setupCol.findOne({ _id: "keys" })) ?? {}) as SetupKeys & RazorpayKeys & WhatsAppKeys & GeminiKeys;
   app.get("/setup/keys", { preHandler: adminOnly }, async () => {
     if (!(await getKeys()).webhookVerifyToken) await setupCol.updateOne({ _id: "keys" }, { $set: { webhookVerifyToken: newVerifyToken() } }, { upsert: true });
     return keysView(await setupCol.findOne({ _id: "keys" }));
@@ -1829,7 +1831,7 @@ export function buildApp({
     return reply.code(204).send();
   });
 
-  scriptRoutes(app, { db, visible: content.visible });
+  scriptRoutes(app, { db, visible: content.visible, fetch: f, keys: getKeys });
 
   /* ---------- Import (admins): CSV rows already mapped to field names ---------- */
   type Skipped = { row: number; reason: string };

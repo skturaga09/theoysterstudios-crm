@@ -16,9 +16,15 @@ export type Script = {
   reviewers?: string[];
   edited?: By;
   prefs?: ScriptPrefs;
+  /** Who last had Gemini write a draft. */
+  ai?: By;
+  /** The studio's Gemini key is saved, so "Draft with AI" works. */
+  canDraft?: boolean;
   /** The approved script is being reworked. */
   changing?: boolean;
 };
+
+export type AiDraft = { parts: ScriptPart[]; hooks: string[]; ai: By };
 
 export const approvedVersion = (s: Script) => s.versions.findLast((v) => v.decision === "approved");
 

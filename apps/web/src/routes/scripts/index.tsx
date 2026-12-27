@@ -1,13 +1,13 @@
 import { fmtDate, fmtTime, istDay, roleOf, SCRIPT_APPROVERS, SCRIPT_PREFS, SCRIPT_ROLES, type ScriptPart, type ScriptPrefs } from "@pinnacle/shared";
 import { Button, Checkbox, cn, confirmDialog, Input, Textarea, toast } from "@pinnacle/ui";
-import { ArrowLeft, Check, FileDown, MessageSquareWarning, Plus, Save, ScrollText, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, FileDown, MessageSquareWarning, Plus, Save, ScrollText, Send, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useBlocker, useParams } from "react-router";
 import { tile } from "../../components/bento";
 import { EmptyState } from "../../components/empty-state";
 import { ScriptPill } from "../../components/script-link";
 import { useContent, useContentItems } from "../../data/content";
-import { showOnCalendar, type Script } from "../../data/scripts";
+import { showOnCalendar, type AiDraft, type Script } from "../../data/scripts";
 import { ME_ID } from "../../data/seed";
 import { useApprovesScripts, useCrm, useWritesScripts } from "../../data/store";
 import { api, ApiError } from "../../lib/api";
@@ -46,7 +46,7 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
   const [parts, setParts] = useState(first.parts);
   /** A newer copy someone else saved while I was writing. */
   const [newer, setNewer] = useState<Script>();
-  const [panel, setPanel] = useState<"send" | "changes">();
+  const [panel, setPanel] = useState<"send" | "changes" | "ai">();
   const [busy, setBusy] = useState(false);
   const dirty = !same(parts, script.parts);
   const { status } = script;
@@ -54,7 +54,7 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
   /** Shows what the server has, but never replaces text I haven't saved. */
   const merge = (s: Script) => {
     if (s.rev < script.rev) return; // an older answer arriving late
-    const next = { ...s, prefs: s.prefs ?? script.prefs };
+    const next = { ...s, prefs: s.prefs ?? script.prefs, canDraft: s.canDraft ?? script.canDraft };
     if (s.rev !== script.rev) showOnCalendar(s);
     if (dirty && !same(s.parts, script.parts)) return setNewer(next);
     setNewer(undefined);
@@ -63,7 +63,7 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
   };
   const take = (s: Script) => {
     setNewer(undefined);
-    setScript((was) => ({ ...s, prefs: s.prefs ?? was.prefs }));
+    setScript((was) => ({ ...s, prefs: s.prefs ?? was.prefs, canDraft: s.canDraft ?? was.canDraft }));
     setParts(s.parts);
     showOnCalendar(s);
   };
@@ -126,7 +126,7 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
   };
   const approve = async () => {
     const s = await save();
-    if (!s || !(await confirmDialog({ tone: "change", title: `Approve the script of “${title}”?`, body: "This exact text becomes the approved version. The editor sees it, and changing it later needs a new approval.", confirm: "Approve script" }))) return;
+    if (!s || !(await confirmDialog({ tone: "change", title: `Approve the script of “${title}”?`, body: <>This exact text becomes the approved version. The editor sees it, and changing it later needs a new approval.{script.ai && " Gemini drafted some of it, so make sure every fact is right."}{s.parts.some((p) => p.text.includes("[check:")) && <b className="text-risk"> It still has [check: …] notes to fill in.</b>}</>, confirm: "Approve script" }))) return;
     const done = await step("/decide", { rev: s.rev, decision: "approved" });
     if (done) { take(done); toast("Script approved"); }
   };
@@ -153,6 +153,15 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <section className={cn(tile, "flex flex-col gap-5")} aria-label="Script">
+          {script.canDraft && panel !== "ai" && <Button size="sm" className="self-start" disabled={busy} onClick={() => setPanel("ai")}><Sparkles strokeWidth={1.5} /> {has ? "Improve with AI" : "Draft with AI"}</Button>}
+          {script.canDraft && panel === "ai" && (
+            <AiPanel id={id} parts={parts} onClose={() => setPanel(undefined)} onUse={(d) => {
+              setParts((now) => now.map((p) => ({ ...p, text: d.parts.find((x) => x.id === p.id)?.text ?? p.text })));
+              setScript((s) => ({ ...s, ai: d.ai }));
+              setPanel(undefined);
+              toast("Placed in the script. Check it, then save.");
+            }} />
+          )}
           {parts.map((p) => (
             <div key={p.id} className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
@@ -167,7 +176,7 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
           ))}
           <div className="flex flex-wrap items-center gap-2">
             {parts.length < 15 && <Button size="sm" variant="ghost" onClick={() => setParts([...parts, { id: crypto.randomUUID(), label: "New part", text: "" }])}><Plus strokeWidth={1.5} /> Add part</Button>}
-            <span className="t-meta ml-auto text-ink-3">{dirty ? "Not saved yet" : script.edited ? `Saved by ${script.edited.byName}, ${when(script.edited.at)}` : ""}</span>
+            <span className="t-meta ml-auto text-ink-3">{dirty ? "Not saved yet" : script.edited ? `Saved by ${script.edited.byName}, ${when(script.edited.at)}` : ""}{script.ai && ` · AI draft asked for by ${script.ai.byName}, ${when(script.ai.at)}`}</span>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
             <Button disabled={!dirty || busy} onClick={() => void save().then((s) => s && toast("Script saved"))}><Save strokeWidth={1.5} /> Save</Button>
@@ -221,6 +230,62 @@ function ScriptDesk({ first, title }: { first: Script; title: string }) {
 }
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => <section className={tile}><h2 className="t-eyebrow m-0 mb-3 text-ink-3">{title}</h2>{children}</section>;
+
+const ASKS = ["Make it shorter", "Use simpler words", "Make it warmer", "Give it a stronger hook"];
+/** Asks Gemini for a draft and shows it beside the script. Nothing in the script changes until "Use this draft". */
+function AiPanel({ id, parts, onUse, onClose }: { id: string; parts: ScriptPart[]; onUse: (d: AiDraft) => void; onClose: () => void }) {
+  const [ask, setAsk] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<AiDraft>();
+  const [hook, setHook] = useState(0);
+  const has = parts.some((p) => p.text.trim());
+  const hooks = draft ? [draft.parts.find((p) => p.id === "hook")?.text ?? "", ...draft.hooks].filter(Boolean) : [];
+  const write = async () => {
+    if (clean(parts).some((p) => !p.label)) return toast("Name every part of the script");
+    setBusy(true);
+    try {
+      setDraft(await api<AiDraft>(`/scripts/${id}/draft`, { method: "POST", body: { parts: clean(parts), ask } }));
+      setHook(0);
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const use = async () => {
+    const chosen = { ...draft!, parts: draft!.parts.map((p) => (p.id === "hook" ? { ...p, text: hooks[hook] ?? p.text } : p)) };
+    const replaced = clean(parts).filter((p) => p.text && chosen.parts.some((x) => x.id === p.id && x.text !== p.text)).map((p) => p.label);
+    if (replaced.length && !(await confirmDialog({ tone: "change", title: "Replace the text on screen?", body: `The draft replaces ${replaced.join(", ")}. Nothing is saved until you press Save.`, confirm: "Use this draft" }))) return;
+    onUse(chosen);
+  };
+  return (
+    <div className="flex flex-col gap-3 rounded-[14px] bg-sunken p-3">
+      <label className="flex flex-col gap-1.5"><span className="fs-12.5 font-medium">{has ? "What should change?" : "Anything to add?"} <span className="font-normal text-ink-3">Optional</span></span>
+        <Textarea value={ask} maxLength={500} onChange={(e) => setAsk(e.target.value)} placeholder={has ? "e.g. Make it shorter, and mention the free check-up" : "e.g. About 30 seconds, in Telugu with English words"} className="min-h-[56px] bg-surface" />
+      </label>
+      {has && <div className="flex flex-wrap gap-1.5">{ASKS.map((a) => <Button key={a} size="sm" aria-pressed={ask === a} onClick={() => setAsk(a)}>{a}</Button>)}</div>}
+      <p className="t-meta m-0 text-ink-3">Sent to Google Gemini: this post, the text on screen, the client's name, input and preferences, and up to three of their approved scripts. Phone numbers and emails are taken out.</p>
+      {draft && (
+        <div aria-live="polite" className="flex flex-col gap-3 rounded-[12px] bg-surface p-3">
+          {draft.parts.map((p) => (
+            <div key={p.id}>
+              <p className="m-0 fs-11.5 text-ink-3">{p.label}{p.id === "hook" && hooks.length > 1 && " · choose one"}</p>
+              {p.id === "hook" && hooks.length > 1
+                ? hooks.map((h, i) => <label key={i} className="t-dense mt-1 flex items-start gap-2"><input type="radio" name="hook" className="mt-1" checked={hook === i} onChange={() => setHook(i)} /><span className="break-words whitespace-pre-wrap">{h}</span></label>)
+                : <p className="t-dense m-0 break-words whitespace-pre-wrap">{p.text}</p>}
+            </div>
+          ))}
+          <p className="t-meta m-0 text-warn">Check every fact, above all health claims. [check: …] marks what's missing.</p>
+        </div>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>{draft ? "Discard" : "Cancel"}</Button>
+        <Button size="sm" variant={draft ? "outline" : "ink"} disabled={busy} onClick={() => void write()}>{busy ? "Writing…" : draft ? "Try again" : "Write a draft"}</Button>
+        {draft && <Button size="sm" variant="ink" disabled={busy} onClick={() => void use()}>Use this draft</Button>}
+      </div>
+    </div>
+  );
+}
 
 /** Who gets it: everyone who works on scripts, last time's reviewers ticked; else those who can approve. */
 function SendPanel({ reviewers, busy, onSend }: { reviewers: string[]; busy: boolean; onSend: (to: string[]) => Promise<void> }) {

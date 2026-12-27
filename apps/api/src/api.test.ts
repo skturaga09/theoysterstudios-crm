@@ -40,6 +40,12 @@ const fakeInstagram: typeof fetch = async (input, init) => {
   if (url.startsWith("https://graph.facebook.com/v23.0/1234567890123/subscribed_apps")) return ok({ success: true });
   if (url.startsWith("https://graph.facebook.com/v23.0/5550001112223?")) return ok({ id: "5550001112223", name: "Pinnacle", access_token: "PIN-PAGE-TOKEN" });
   if (url.startsWith("https://graph.facebook.com/v23.0/5550001112223/subscribed_apps")) return ok({ success: true });
+  if (url === "https://generativelanguage.googleapis.com/v1beta/interactions") {
+    sent.push({ url, body: JSON.parse(String(init?.body)) });
+    if ((init?.headers as Record<string, string>)["x-goog-api-key"]?.startsWith("bad")) return new Response(JSON.stringify([{ error: { code: 400, details: [{ reason: "API_KEY_INVALID" }] } }]), { status: 400 });
+    const text = JSON.stringify({ parts: [{ id: "hook", text: " Knees hurt? " }, { id: "sneaky", text: "x" }], hooks: ["Stairs hard?", 7] });
+    return ok({ status: "completed", steps: [{ type: "thought", content: [{ type: "text", text: "hmm" }] }, { type: "model_output", content: [{ type: "text", text }] }] });
+  }
   if (url.startsWith("https://graph.facebook.com/v23.0/LEADGONE")) return new Response(JSON.stringify({ error: { message: "Unsupported request - method type: get", code: 100 } }), { status: 400 });
   if (url.startsWith("https://graph.facebook.com/v23.0/LEAD")) return ok({ id: "LEAD1", created_time: "2026-11-22T10:00:00+0000", campaign_name: "Wedding season", field_data: [{ name: "full_name", values: ["Ananya Rao"] }, { name: "email", values: ["Ananya@Example.com"] }, { name: "phone_number", values: ["+919800011122"] }, { name: "city", values: ["Mysuru"] }, { name: "wedding_date", values: ["Feb 2027"] }] });
   // Razorpay and WhatsApp Cloud API stand-ins: record the request bodies too.
@@ -1041,6 +1047,28 @@ describe("api", () => {
     const list = await S("GET", `/scripts?companyId=${co.id}`);
     expect(list.json()).toMatchObject([{ id: post.id, status: "draft" }]);
     expect(list.body).not.toContain("Dr. Rao");
+
+    // Draft with AI: off until an admin saves a key, then a suggestion only; no contacts go out and Google keeps nothing.
+    const next = (await call("POST", "/content", { companyId: co.id, title: "Back pain" })).json();
+    const ai = { parts: [{ id: "hook", label: "Hook", text: "" }, { id: "cta", label: "CTA", text: "Call 98450 12345" }], ask: "Shorter" };
+    await S("POST", `/scripts/${next.id}/inputs`, { text: "Ring +91 98111-00001 or a@b.in about 2 offers", givenOn: "2026-12-27" });
+    expect((await S("GET", `/scripts/${next.id}`)).json().canDraft).toBe(false);
+    expect((await S("POST", `/scripts/${next.id}/draft`, ai)).statusCode).toBe(409);
+    expect((await call("PUT", "/setup/keys", { geminiKey: "bad".repeat(10) })).json()).toMatchObject({ geminiKeySaved: true });
+    const refused = await S("POST", `/scripts/${next.id}/draft`, ai);
+    expect([refused.statusCode, refused.json().error]).toEqual([502, expect.stringContaining("didn't accept the Gemini key")]);
+    expect((await call("PUT", "/setup/keys", { geminiKey: "good".repeat(8) })).body).not.toContain("goodgood");
+    const draft = await S("POST", `/scripts/${next.id}/draft`, ai);
+    expect(draft.json()).toMatchObject({ parts: [{ id: "hook", label: "Hook", text: "Knees hurt?" }, { id: "cta", text: "Call 98450 12345" }], hooks: ["Stairs hard?"], ai: { by: strat } });
+    const asked2 = sent.at(-1)!.body as { store: boolean; input: string };
+    expect(asked2.store).toBe(false);
+    expect(asked2.input).toMatch(/Script Clinic[\s\S]*Warm[\s\S]*2 offers[\s\S]*Hook: Two[\s\S]*Shorter/); // the approved text, not the one being reworked
+    expect(asked2.input).not.toMatch(/98111|98450|a@b\.in|Three/);
+    expect((await S("GET", `/scripts/${next.id}`)).json()).toMatchObject({ canDraft: true, rev: 0, parts: [{ text: "" }, { text: "" }, { text: "" }], ai: { by: strat } });
+    expect((await E("POST", `/scripts/${next.id}/draft`, ai)).statusCode).toBe(403);
+    await deps.db.collection<{ _id: string; seq: number }>("counters").updateOne({ _id: `ai:${istDay(new Date())}` }, { $set: { seq: 50 } });
+    expect((await S("POST", `/scripts/${next.id}/draft`, ai)).statusCode).toBe(429);
+    await call("DELETE", `/content/${next.id}`);
 
     expect((await S("DELETE", `${url}/inputs/${noted.inputs[0].id}`)).json().inputs).toEqual([]);
     await call("DELETE", `/content/${post.id}`);
