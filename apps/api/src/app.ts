@@ -55,7 +55,7 @@ import {
   TemplatesSchema,
   type Workspace,
 } from "@pinnacle/shared/schemas";
-import { addDays, leadStatusOf, leastBusy, stageIn, PEOPLE_COST_CATEGORIES, planProject, routeLead, type RoutingRule, DEFAULT_FINANCE, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_SAC, gstState, invoiceTotals as totalsOf, istDay, type FinanceSettings, accessOf, ROLE_LABEL, roleOf, type Area, DEFAULT_PIPELINES, DEFAULT_TEMPLATES, projectFromDeal, type Templates, formatFull, invoiceSoFar, invoiceTotals, type Business, type InvoiceMath, type Pipelines, type NotificationPreferences } from "@pinnacle/shared";
+import { addDays, leadStatusOf, leastBusy, stageIn, PEOPLE_COST_CATEGORIES, planProject, routeLead, type RoutingRule, DEFAULT_FINANCE, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_SAC, gstState, invoiceTotals as totalsOf, istDay, type FinanceSettings, accessOf, ROLE_LABEL, roleOf, type Area, DEFAULT_PIPELINES, DEFAULT_TEMPLATES, projectFromDeal, type Templates, formatFull, invoiceSoFar, invoiceTotals, type Business, type InvoiceMath, type PayType, type Pipelines, type NotificationPreferences, retainerFrom, toDmy } from "@pinnacle/shared";
 import { nameFromEmail, SUPPORT_MEMBER, type Member, type Verify } from "./auth";
 import type { Doc } from "./db";
 import { notify, type Notification, type NotificationPreferencesDoc } from "./notifications";
@@ -715,25 +715,48 @@ export function buildApp({
 
   /* ---------- Team & access ---------- */
   app.get("/me", async (req) => out(req.member));
-  app.get("/members", async (req) => (await members.find({ status: { $ne: "removed" }, ...(isEditor(req) && { _id: req.member._id }) }).sort({ name: 1 }).toArray()).map(out));
+  app.get("/members", async (req) => {
+    const list = (await members.find({ status: { $ne: "removed" }, ...(isEditor(req) && { _id: req.member._id }) }).sort({ name: 1 }).toArray()).map(out);
+    // How people are paid is for admins and Finance.
+    return access(req, "finance") === "edit" ? list : list.map((m) => ({ ...m, pay: undefined, freelancerId: undefined }));
+  });
+  /** The fields for how someone is paid; as a freelancer, linked to their entry in the list (or a new one). */
+  const payUpdate = async (memberId: string | undefined, name: string, pay?: PayType, freelancerId?: string) => {
+    if (!pay) return { set: {} };
+    if (pay !== "freelancer") return { set: { pay }, unset: true };
+    const people = db.collection<Doc>("freelancers");
+    if (!freelancerId) {
+      const doc: Doc = { _id: new ObjectId().toHexString(), name, createdAt: now() };
+      await people.insertOne(doc);
+      return { set: { pay, freelancerId: doc._id } };
+    }
+    if (!(await people.findOne({ _id: freelancerId, employee: { $ne: true } }))) return { error: "That freelancer isn't in the list any more" };
+    const other = await members.findOne({ freelancerId, status: { $ne: "removed" }, ...(memberId && { _id: { $ne: memberId } }) });
+    return other ? { error: `That freelancer entry is already linked to ${other.name}` } : { set: { pay, freelancerId } };
+  };
   app.post("/members", { preHandler: adminOnly }, async (req, reply) => {
-    const { email, name, role } = AddMemberSchema.parse(req.body);
+    const { email, name, role, pay, freelancerId } = AddMemberSchema.parse(req.body);
     const existing = await members.findOne({ email });
     if (existing && existing.status !== "removed") return reply.code(409).send({ error: `${email} already has access` });
     // Re-adding a removed person reuses their record (and id), so their old deals still point at them.
+    const called = name || existing?.name || nameFromEmail(email);
+    const paid = await payUpdate(existing?._id, called, pay, freelancerId);
+    if (paid.error) return reply.code(409).send({ error: paid.error });
     const doc = await members.findOneAndUpdate(
       { email },
-      { $set: { name: name || existing?.name || nameFromEmail(email), role, status: "invited", addedAt: new Date().toISOString() }, $setOnInsert: { _id: new ObjectId().toHexString(), email, title: "—" } },
+      { $set: { name: called, role, status: "invited", addedAt: new Date().toISOString(), ...paid.set }, ...(paid.unset && { $unset: { freelancerId: "" } }), $setOnInsert: { _id: new ObjectId().toHexString(), email, title: "—" } },
       { upsert: true, returnDocument: "after" },
     );
     return reply.code(201).send(out(doc!));
   });
   app.patch<{ Params: { id: string } }>("/members/:id", { preHandler: adminOnly }, async (req, reply) => {
-    const { role } = UpdateMemberSchema.parse(req.body);
+    const { role, pay, freelancerId } = UpdateMemberSchema.parse(req.body);
     const m = await members.findOne({ _id: req.params.id, status: { $ne: "removed" } });
     if (!m) return reply.code(404).send({ error: "Not found" });
-    if (role !== "admin" && (await isLastAdmin(m))) return reply.code(409).send({ error: "Add another admin first" });
-    return out((await members.findOneAndUpdate({ _id: m._id }, { $set: { role } }, { returnDocument: "after" }))!);
+    if (role && role !== "admin" && (await isLastAdmin(m))) return reply.code(409).send({ error: "Add another admin first" });
+    const paid = await payUpdate(m._id, m.name, pay, freelancerId);
+    if (paid.error) return reply.code(409).send({ error: paid.error });
+    return out((await members.findOneAndUpdate({ _id: m._id }, { $set: { ...(role && { role }), ...paid.set }, ...(paid.unset && { $unset: { freelancerId: "" } }) }, { returnDocument: "after" }))!);
   });
   app.delete<{ Params: { id: string } }>("/members/:id", { preHandler: adminOnly }, async (req, reply) => {
     const m = await members.findOne({ _id: req.params.id, status: { $ne: "removed" } });
@@ -899,6 +922,11 @@ export function buildApp({
           next.postNo = `PP-${String(c!.seq).padStart(4, "0")}`;
         }
       } else if (next.editorId === null) Object.assign(next, { assignedAt: null, assignedBy: null });
+      // When it was uploaded, for each person's finished work.
+      if (next.status && next.status !== existing?.status) {
+        if (next.status === "published") next.publishedAt = now();
+        else if (existing?.publishedAt) next.publishedAt = null;
+      }
       if (isEditor(req)) return undefined; // `write` already kept it to their own videos
       if (!existing && !(await db.collection<Doc>("companies").countDocuments({ _id: next.companyId as string }, { limit: 1 }))) return "That client doesn't exist";
       const mine = await crewCompanies(req);
@@ -1429,12 +1457,25 @@ export function buildApp({
     if (deal.stage !== "won") Object.assign($set, { stage: "won", wonAt: now() });
     const saved = (await deals.findOneAndUpdate({ _id: deal._id }, { $set }, { returnDocument: "after" }))!;
     await onConfirmed(saved);
+    // Monthly items become the client's retainer, billed from the month after the ones on this quotation. One already
+    // running isn't touched: only a person knows whether this replaces it or adds to it.
+    let monthly = "";
+    const retainer = q.business === "marketing" ? retainerFrom(q.lines as Parameters<typeof retainerFrom>[0], istDay(new Date())) : undefined;
+    if (retainer) {
+      const companies = db.collection<Doc>("companies");
+      const c = await companies.findOne({ _id: String(q.companyId) }, { projection: { subscription: 1 } });
+      const { modifiedCount } = await companies.updateOne(
+        { _id: String(q.companyId), $or: [{ "subscription.retainerPaise": { $exists: false } }, { "subscription.retainerPaise": 0 }] },
+        { $set: { subscription: { ...(c?.subscription as object | undefined), ...retainer } } },
+      );
+      monthly = modifiedCount ? `. Monthly retainer ${formatFull(retainer.retainerPaise)} set, next invoice ${toDmy(retainer.renewalDate)}` : ". They already have a retainer: check their Subscription";
+    }
     await db.collection<Doc>("quotes").updateOne({ _id: q._id }, { $set: { appliedAt: now() } });
     const signed = q.signature as { name: string } | undefined;
     await notify(
       db,
       [String(deal.ownerId), ...(await db.collection<Doc>("members").find({ role: { $in: ["admin", "finance"] }, status: { $ne: "removed" } }).toArray()).map((m) => m._id)],
-      { kind: "accepted", text: signed ? `${deal.title}: ${signed.name} signed quotation ${q.number} online — booking confirmed` : `${deal.title}: quotation ${q.number} accepted — booking confirmed`, link: `/deals/${deal._id}` },
+      { kind: "accepted", text: signed ? `${deal.title}: ${signed.name} signed quotation ${q.number} online — booking confirmed${monthly}` : `${deal.title}: quotation ${q.number} accepted — booking confirmed${monthly}`, link: `/deals/${deal._id}` },
       actorId,
     );
   }
@@ -1689,6 +1730,7 @@ export function buildApp({
       await db.collection<Doc>("staffDetails").deleteOne({ _id: `freelancer:${f._id}` });
       await db.collection<Doc>("salaries").deleteOne({ _id: f._id });
       await deleteStaffFiles(db, { staffId: `freelancer:${f._id}` });
+      await members.updateMany({ freelancerId: f._id }, { $unset: { freelancerId: "", pay: "" } });
     },
   });
 
@@ -1701,6 +1743,8 @@ export function buildApp({
     const exists = (await db.collection<Doc>("members").countDocuments({ _id: req.params.memberId }, { limit: 1 })) || (await db.collection<Doc>("freelancers").countDocuments({ _id: req.params.memberId, employee: true }, { limit: 1 }));
     if (!exists) return reply.code(404).send({ error: "Not found" });
     await salaries.updateOne({ _id: req.params.memberId }, { $set: { monthlyPaise, updatedAt: now() } }, { upsert: true });
+    // Giving a CRM user a salary answers how they're paid, if nobody has said yet.
+    if (monthlyPaise) await members.updateOne({ _id: req.params.memberId, pay: { $exists: false } }, { $set: { pay: "salary" } });
     return { memberId: req.params.memberId, monthlyPaise };
   });
 
@@ -1872,7 +1916,7 @@ export function buildApp({
     return (await invoices.find({ ...(companyId ? { companyId } : {}), ...(own ? { dealId: { $in: own } } : {}) }).sort({ issuedAt: -1 }).limit(limit).toArray()).map(out);
   });
   app.post("/invoices", { preHandler: mayChange("finance") }, async (req, reply) => {
-    const input = CreateInvoiceSchema.parse(req.body);
+    const { stageIds = [], ...input } = CreateInvoiceSchema.parse(req.body);
     const { legalName, gstin } = await getWorkspace();
     if (!legalName) return reply.code(422).send({ error: "Add the studio's legal name in Settings → Workspace first" });
     if (input.kind !== "cash" && !gstin) return reply.code(422).send({ error: "Add the studio's GSTIN in Settings → Workspace first" });
@@ -1880,11 +1924,15 @@ export function buildApp({
     if (!company) return reply.code(422).send({ error: "That company doesn't exist" });
     const deal = input.dealId ? await db.collection<Doc>("deals").findOne({ _id: input.dealId, companyId: input.companyId }) : null;
     if (input.dealId && !deal) return reply.code(422).send({ error: "That deal doesn't belong to this company" });
+    const schedule = (deal?.schedule as { id: string; invoiceId?: string }[] | undefined) ?? [];
+    if (!stageIds.every((sid) => schedule.some((m) => m.id === sid && !m.invoiceId))) return reply.code(409).send({ error: "That payment is already invoiced or no longer in the plan. Reload the page and check" });
     // The business comes from the deal when there is one, else the client's (one legal entity and number series
     // either way) — so a Marketing retainer billed without a deal still counts as Marketing in Profit & loss.
     const business = (deal ? (deal.business ?? "photography") : (input.business ?? company.business)) as typeof input.business;
     // Our and the client's details are copied onto the invoice, so later edits don't change issued invoices.
-    return reply.code(201).send(out(await createInvoice(db, client, { ...input, ...(business && { business }), ...(await parties(input.companyId, input.kind)) })));
+    const invoice = await createInvoice(db, client, { ...input, ...(business && { business }), ...(await parties(input.companyId, input.kind)) });
+    if (deal && stageIds.length) await db.collection<Doc>("deals").updateOne({ _id: deal._id }, { $set: { schedule: schedule.map((m) => (stageIds.includes(m.id) ? { ...m, invoiceId: invoice._id } : m)) } });
+    return reply.code(201).send(out(invoice));
   });
 
   /** Our and the client's details as they are now — copied onto an invoice when it's created and when it's issued. */

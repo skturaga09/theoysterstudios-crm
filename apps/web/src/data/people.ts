@@ -67,6 +67,8 @@ export async function setSalary(memberId: string, monthlyPaise: number, asked?: 
   const name = usePeople.getState().freelancers.find((x) => x.id === memberId)?.name ?? useCrm.getState().members.find((m) => m.id === memberId)?.name ?? "this person";
   if (!asked && !(await confirmChange(name, [{ label: "Monthly salary", from: prev[memberId] ? formatFull(prev[memberId]) : "empty", to: monthlyPaise ? formatFull(monthlyPaise) : "empty" }]))) return false;
   usePeople.setState({ salaries: { ...prev, [memberId]: monthlyPaise } });
+  // As the API does: a first salary answers how they're paid.
+  if (monthlyPaise) useCrm.setState((s) => ({ members: s.members.map((m) => (m.id === memberId && !m.pay ? { ...m, pay: "salary" } : m)) }));
   if (IS_DEMO) return true;
   await api(`/salaries/${memberId}`, { method: "PUT", body: { monthlyPaise }, confirmed: "asked" }).catch((e: Error) => {
     usePeople.setState({ salaries: prev });

@@ -1,5 +1,5 @@
 import { parseRupees, BUSINESS_SHORT, fmtDate, formatFull, invoiceTotals, scheduleFrom, type ScheduleItem } from "@pinnacle/shared";
-import { Button, confirmDialog, Input, MoneyText, Pill, Segmented, Select, Textarea, toast } from "@pinnacle/ui";
+import { Button, confirmDialog, Input, MoneyText, Pill, Segmented, Select, Textarea, toast, Checkbox } from "@pinnacle/ui";
 import { ArrowLeft, FileSignature, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -8,7 +8,7 @@ import { api } from "../../lib/api";
 import { IS_DEMO } from "../../lib/demo";
 import { EmptyState } from "../../components/empty-state";
 import { PageHeader } from "../../components/page-header";
-import { acceptQuote, removeQuote, sacFor, updateQuote } from "../../data/finance";
+import { acceptQuote, removeQuote, retainerNote, sacFor, updateQuote } from "../../data/finance";
 import { useAccess, useCanEdit, useCrm } from "../../data/store";
 import type { Quote } from "../../data/types";
 import { useCreateAction, usePref } from "../../lib/hooks";
@@ -17,6 +17,7 @@ import { changesBetween, confirmChange } from "../../lib/confirm-change";
 
 const STATUS_LABEL: Record<Quote["status"], string> = { draft: "Draft", sent: "Sent", accepted: "Accepted", declined: "Declined" };
 const STATUS_TONE: Record<Quote["status"], "mute" | "warn" | "ok" | "risk"> = { draft: "mute", sent: "warn", accepted: "ok", declined: "risk" };
+const PER_MONTH = " (per month)";
 const rupees = (paise: number) => (paise ? String(paise / 100) : "");
 const toPaise = (v: string) => parseRupees(v) ?? 0; // exact rupees ("58,950"); "2.5L", "75k" also work
 
@@ -202,10 +203,16 @@ export function QuoteRoute() {
               <ul className="m-0 list-none border-t border-line p-0">
                 {q.lines.map((l, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-2 border-b border-line py-2">
-                    <Textarea rows={1} aria-label="Description" defaultValue={l.desc} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== l.desc && void setLine(i, { desc: e.target.value.trim() })} className="min-h-[34px] min-w-0 flex-1 basis-[260px]" />
+                    <Textarea key={l.desc} rows={1} aria-label="Description" defaultValue={l.desc} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== l.desc && void setLine(i, { desc: e.target.value.trim() })} className="min-h-[34px] min-w-0 flex-1 basis-[260px]" />
                     <Input aria-label="Quantity" inputMode="decimal" defaultValue={l.qty} onBlur={(e) => { const v = Number(e.target.value) || 1; if (v !== l.qty) void setLine(i, { qty: v }); }} className="h-8 w-14 text-right font-mono" />
                     <Input aria-label="Price in rupees" inputMode="decimal" defaultValue={rupees(l.ratePaise)} onBlur={(e) => { const v = toPaise(e.target.value); if (v !== l.ratePaise) void setLine(i, { ratePaise: v }); }} className="h-8 w-28 text-right font-mono" />
                     <MoneyText paise={Math.round(l.qty * l.ratePaise)} className="w-24 text-right" />
+                    {/* The client's copy says so too: "(per month)" is part of the description they sign. */}
+                    {q.business === "marketing" && (
+                      <span className="flex items-center gap-1.5 fs-12 text-ink-2">
+                        <Checkbox checked={!!l.monthly} disabled={locked} label={`${l.desc} is billed every month`} onCheckedChange={(monthly) => void setLine(i, { monthly, desc: monthly ? (l.desc.includes(PER_MONTH) ? l.desc : `${l.desc}${PER_MONTH}`) : l.desc.replace(PER_MONTH, "") })} /> Monthly
+                      </span>
+                    )}
                     <Button size="icon-sm" variant="ghost" aria-label="Remove line" onClick={async () => { if (await confirmDialog({ title: `Remove “${l.desc}”?`, body: `This item (${formatFull(Math.round(l.qty * l.ratePaise))} before GST) comes off quotation ${q.number}. ${REPLAN}`, confirm: "Remove item" })) setLines(q.lines.filter((_, k) => k !== i)); }}><Trash2 strokeWidth={1.5} /></Button>
                   </li>
                 ))}
@@ -214,7 +221,7 @@ export function QuoteRoute() {
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Select aria-label="Add a package" value="" onChange={(e) => {
                     const p = packages.find((x) => x.id === e.target.value);
-                    if (p) void addLine({ desc: `${p.name}${p.description ? ` — ${p.description}` : ""}${p.monthly ? " (per month)" : ""}`, sac: sacFor(q.business), qty: 1, ratePaise: p.pricePaise });
+                    if (p) void addLine({ desc: `${p.name}${p.description ? ` — ${p.description}` : ""}${p.monthly ? PER_MONTH : ""}`, sac: sacFor(q.business), qty: 1, ratePaise: p.pricePaise, ...(p.monthly && { monthly: true }) });
                   }} className="w-[280px]">
                     <option value="">Add a package or add-on…</option>
                     {packages.map((p) => <option key={p.id} value={p.id}>{p.addOn ? "+ " : ""}{p.name} · {formatFull(p.pricePaise)}{p.monthly ? "/mo" : ""}</option>)}
@@ -227,6 +234,7 @@ export function QuoteRoute() {
                 <dt className="text-ink-2">GST 18%</dt><dd className="m-0 text-right">{formatFull(t.cgst + t.sgst + t.igst)}</dd>
                 <dt className="border-t border-line pt-1 font-sans font-semibold">Total</dt><dd className="m-0 border-t border-line pt-1 text-right font-semibold">{formatFull(t.total)}</dd>
               </dl>
+              {q.status !== "accepted" && q.status !== "declined" && retainerNote(q) && <p className="t-meta mt-3 mb-0 rounded-card bg-sunken px-3 py-2 text-ink-2">When the client accepts: {retainerNote(q)}</p>}
             </section>
 
             <section>

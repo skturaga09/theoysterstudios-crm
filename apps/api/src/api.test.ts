@@ -763,6 +763,8 @@ describe("api", () => {
     const c = (await call("POST", "/content", { companyId: co.id, title: "Heart health tips", type: "Reel", publishDate: "2026-11-22", person: "Dr. Meera" }, "ok:am1@gmail.com")).json();
     expect(c).toMatchObject({ status: "planning", type: "Reel" });
     expect((await call("PATCH", `/content/${c.id}`, { status: "approval", publishDate: null }, "ok:am1@gmail.com")).json()).toMatchObject({ status: "approval" });
+    expect((await call("PATCH", `/content/${c.id}`, { status: "published" })).json().publishedAt).toBeTruthy();
+    expect((await call("PATCH", `/content/${c.id}`, { status: "approval" })).json().publishedAt).toBeUndefined();
     // Monthly plans, the client's own columns and the dragged order are kept.
     expect((await call("PATCH", `/content/${c.id}`, { month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } }, "ok:am1@gmail.com")).json()).toMatchObject({ month: "2026-12", position: 20, extra: { "col-hook": "Myth vs fact" } });
     expect((await call("PATCH", `/companies/${co.id}`, { contentColumns: [{ id: "col-hook", label: "Hook" }, { id: "col-due", label: "Due", type: "date" }], contentOrder: ["title", "col-hook", "status"] }, "ok:am1@gmail.com")).json()).toMatchObject({ contentColumns: [{ id: "col-hook", label: "Hook" }, { id: "col-due", label: "Due", type: "date" }] });
@@ -1230,6 +1232,65 @@ describe("api", () => {
     expect(mp.events).toEqual([]);
     expect((await call("GET", `/tasks?projectId=${mp.id}`)).json().map((x: { title: string }) => x.title)).toEqual(["Onboarding"]);
   }, 60_000); // many round trips against real Firestore
+
+  it("marks the payment stages an invoice bills, once; an accepted monthly package starts the retainer after its first month", async () => {
+    await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), legalName: "The Oyster Studios LLP", gstin: "29ABCDE1234F1Z5" });
+    const co = (await call("POST", "/companies", { name: "Plan Clinic", ownerId: "sr", business: "marketing" })).json();
+    const deal = { companyId: co.id, stage: "new", valuePaise: 0, closeAt: "2027-02-01T10:00:00+05:30", ownerId: "sr", channel: "web", health: "ok", position: 0, business: "marketing" };
+    const d = (await call("POST", "/deals", { ...deal, title: "Social media" })).json();
+    const schedule = ["m1", "m2", "m3"].map((id) => ({ id, label: id, amountPaise: 10_000_00 }));
+    expect((await call("PUT", `/deals/${d.id}/schedule`, { schedule })).statusCode).toBe(200);
+    const bill = (stageIds: string[], dealId: string | undefined = d.id) => call("POST", "/invoices", { companyId: co.id, dealId, dueAt: "2027-02-01T00:00:00+05:30", supply: "intra", lines: [{ desc: "x", sac: "998361", qty: 1, ratePaise: 20_000_00 }], stageIds });
+    const both = await bill(["m1", "m2"]);
+    expect(both.statusCode).toBe(201);
+    expect(both.json().stageIds).toBeUndefined();
+    const links = async () => (await call("GET", `/deals/${d.id}`)).json().schedule.map((m: { invoiceId?: string }) => m.invoiceId);
+    expect(await links()).toEqual([both.json().id, both.json().id, undefined]);
+    expect((await bill(["m2"])).statusCode).toBe(409); // already invoiced
+    expect((await bill(["nope"])).statusCode).toBe(409);
+    expect((await call("POST", `/deals/${d.id}/schedule/m1/invoice`)).statusCode).toBe(409);
+    expect((await call("POST", `/invoices/${both.json().id}/cancel`, { reason: "wrong" })).statusCode).toBe(200);
+    expect(await links()).toEqual([undefined, undefined, undefined]); // cancelled: due again
+
+    const quote = async (dealId: string, ratePaise: number) => {
+      const q = (await call("POST", "/quotes", { companyId: co.id, dealId, ownerId: "sr", business: "marketing", validUntil: "2027-12-31", lines: [{ desc: "Social Growth — 20 posts (per month)", sac: "998361", qty: 1, ratePaise, monthly: true }, { desc: "Brand shoot", sac: "998361", qty: 1, ratePaise: 60_000_00 }] })).json();
+      expect((await call("PATCH", `/quotes/${q.id}`, { status: "accepted" })).statusCode).toBe(200);
+      return (await call("GET", `/companies/${co.id}`)).json().subscription;
+    };
+    const sub = await quote(d.id, 75_000_00);
+    expect(sub).toMatchObject({ plan: "monthly", services: ["Social Growth"], retainerPaise: 75_000_00, autoInvoice: true });
+    expect(sub.renewalDate > sub.startDate).toBe(true);
+    const second = (await call("POST", "/deals", { ...deal, title: "Second" })).json();
+    expect(await quote(second.id, 90_000_00)).toEqual(sub); // a running retainer isn't replaced
+    await call("PATCH", `/companies/${co.id}`, { subscription: { ...sub, autoInvoice: false } }); // keep it out of the billing test
+  });
+
+  it("records how each user is paid, linking a freelancer's login to one entry", async () => {
+    const add = async (email: string, extra: object) => call("POST", "/members", { email, role: "editor", ...extra });
+    const fl = (await call("POST", "/freelancers", { name: "Pay Freelancer" })).json();
+    const emp = (await call("POST", "/freelancers", { name: "Pay Employee", employee: true })).json();
+    const a = (await add("pay-a@gmail.com", { pay: "freelancer", freelancerId: fl.id })).json();
+    expect(a).toMatchObject({ pay: "freelancer", freelancerId: fl.id });
+    expect((await add("pay-b@gmail.com", { pay: "freelancer", freelancerId: fl.id })).statusCode).toBe(409); // one login per entry
+    expect((await add("pay-b@gmail.com", { pay: "freelancer", freelancerId: emp.id })).statusCode).toBe(409); // an employee, not a freelancer
+    const b = (await add("pay-b@gmail.com", { name: "New Freelancer", pay: "freelancer" })).json();
+    expect((await call("GET", `/freelancers/${b.freelancerId}`)).json().name).toBe("New Freelancer");
+    const moved = (await call("PATCH", `/members/${b.id}`, { pay: "salary" })).json();
+    expect(moved).toMatchObject({ role: "editor", pay: "salary" });
+    expect(moved.freelancerId).toBeUndefined();
+    expect((await call("PATCH", `/members/${b.id}`, {})).statusCode).toBe(400);
+    // A first salary answers it; only admins and Finance are told.
+    const c = (await add("pay-c@gmail.com", {})).json();
+    expect(c.pay).toBeUndefined();
+    await call("PUT", `/salaries/${c.id}`, { monthlyPaise: 20_000_00 });
+    const find = async (as?: string) => (await call("GET", "/members", undefined, as)).json().find((m: { id: string }) => m.id === c.id);
+    expect((await find()).pay).toBe("salary");
+    await call("POST", "/members", { email: "pay-pm@gmail.com", role: "pm" });
+    expect((await find("ok:pay-pm@gmail.com")).pay).toBeUndefined();
+    // Taking the freelancer off the list leaves the login, undecided again.
+    await call("DELETE", `/freelancers/${fl.id}`);
+    expect((await call("GET", "/members")).json().find((m: { id: string }) => m.id === a.id).pay).toBeUndefined();
+  });
 
   it("quotes from packages; accepting confirms the deal with its payment schedule; stages become invoices; expenses", async () => {
     await call("PUT", "/workspace", { ...(await call("GET", "/workspace")).json(), ...studio });

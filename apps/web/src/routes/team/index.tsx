@@ -10,7 +10,7 @@ import { StaffDocuments } from "../../components/staff-documents";
 import { PageHeader } from "../../components/page-header";
 import { addExpense } from "../../data/finance";
 import { loadPeople, removeFreelancer, saveFreelancer, setSalary, usePeople } from "../../data/people";
-import { useAccess, useCrm } from "../../data/store";
+import { useAccess, useCrm, useIsAdmin } from "../../data/store";
 import type { Freelancer } from "../../data/types";
 import { usePref } from "../../lib/hooks";
 import { Workload } from "./workload";
@@ -161,8 +161,10 @@ function FreelancerDetail({ f, canEdit, canPay, seesPaid }: { f: Freelancer; can
   const others = s.projects.filter((p) => !l.projects.some((x) => x.p.id === p.id)).sort((a, b) => (client(a.companyId) ?? a.name).localeCompare(client(b.companyId) ?? b.name));
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(istDay(new Date()));
+  const login = s.members.find((m) => m.freelancerId === f.id);
   return (
     <div className="flex flex-col gap-6">
+      {login && <p className="t-meta m-0 text-ink-2">Signs in to the CRM as {login.name} ({login.email}).</p>}
       {canEdit ? <FreelancerForm key={f.id} f={f} /> : (
         <dl className="t-dense m-0 grid grid-cols-[100px_1fr] gap-y-1.5">
           <dt className="text-ink-3">Phone</dt><dd className="m-0 font-mono">{f.phone ?? "—"}</dd>
@@ -240,13 +242,14 @@ function FreelancerDetail({ f, canEdit, canPay, seesPaid }: { f: Freelancer; can
 /** Each team member's monthly salary, and whether this month's has been paid (a Salary expense for that month). */
 function Salaries() {
   const s = useCrm();
+  const isAdmin = useIsAdmin();
   const salaries = usePeople((p) => p.salaries);
   const months = lastMonths(6);
   const [month, setMonth] = useState(months[0]!);
   const paidFor = (memberId: string) => s.expenses.find((e) => e.category === "Salaries" && e.memberId === memberId && e.salaryMonth === month);
   const employees = usePeople((p) => p.freelancers).filter((f) => f.employee);
-  // CRM users, and employees on the payroll who don't sign in.
-  const team = [...s.members.map((m) => ({ id: m.id, name: m.name, title: m.title, employee: false })), ...employees.map((f) => ({ id: f.id, name: f.name, title: f.skill, employee: true }))].sort((a, b) => a.name.localeCompare(b.name));
+  // CRM users paid a salary (or not decided yet, or paid one that month), and employees who don't sign in.
+  const team = [...s.members.filter((m) => !m.pay || m.pay === "salary" || paidFor(m.id)).map((m) => ({ id: m.id, name: m.name, title: m.title, employee: false, unset: !m.pay })), ...employees.map((f) => ({ id: f.id, name: f.name, title: f.skill, employee: true, unset: false }))].sort((a, b) => a.name.localeCompare(b.name));
   const [adding, setAdding] = useState(false);
   const payroll = team.reduce((n, m) => n + (salaries[m.id] ?? 0), 0);
   const paid = team.reduce((n, m) => n + (paidFor(m.id)?.amountPaise ?? 0), 0);
@@ -285,7 +288,7 @@ function Salaries() {
                       Mark paid
                     </Button>
                   ) : (
-                    <span className="t-meta text-ink-3">Set a salary first</span>
+                    <span className="t-meta text-ink-3">{m.unset ? <>Not on a salary? {isAdmin ? <Link to="/settings/team" className="underline hover:text-ink">Say how they're paid</Link> : "Ask an admin to say how they're paid"}</> : "Set a salary first"}</span>
                   )}
                 </TD>
                 <TD>
@@ -310,7 +313,7 @@ function Salaries() {
       <Sheet open={adding} onOpenChange={setAdding} eyebrow="Salaries" title="Add employee">
         <AddEmployee onDone={() => setAdding(false)} />
       </Sheet>
-      <p className="t-meta mt-3 text-ink-3">Employees who also use the CRM are added in Settings → Members, then appear here. Salaries, KYC and bank details are seen only by owners and Finance. Each payment is saved as a Salary expense, so it counts in Profit &amp; loss.</p>
+      <p className="t-meta mt-3 text-ink-3">Employees who also use the CRM are added in Settings → Team &amp; access with “Monthly salary”, then appear here. Freelancers and people not paid through the CRM don't. Salaries, KYC and bank details are seen only by owners and Finance. Each payment is saved as a Salary expense, so it counts in Profit &amp; loss.</p>
     </>
   );
 }

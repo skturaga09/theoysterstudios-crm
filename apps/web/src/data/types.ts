@@ -1,4 +1,4 @@
-import type { AccountStatus, ColumnType, PaymentStatus, LeadStatus, ExpenseCategory, Extra, ScheduleItem, Approval, Business, Channel, DeliverableStatus, Health, Paise, Priority, ProjectStatus, Role, Stage, TaskStatus } from "@pinnacle/shared";
+import type { AccountStatus, ColumnType, PaymentStatus, LeadStatus, ExpenseCategory, Extra, ScheduleItem, Approval, Business, Channel, DeliverableStatus, Health, Paise, PayType, Priority, ProjectStatus, Role, Stage, TaskStatus } from "@pinnacle/shared";
 
 export type ID = string;
 export type ISO = string;
@@ -12,6 +12,9 @@ export type Member = {
   status: "active" | "invited";
   lastSignInAt?: ISO;
   addedAt: ISO;
+  /** How they're paid (only admins and Finance are sent this), and their entry in the freelancers list. */
+  pay?: PayType;
+  freelancerId?: ID;
 };
 
 export type Company = {
@@ -106,7 +109,7 @@ export type Quote = {
   ownerId: ID;
   validUntil: string;
   supply: "intra" | "inter";
-  lines: { desc: string; sac: string; qty: number; ratePaise: Paise }[];
+  lines: { desc: string; sac: string; qty: number; ratePaise: Paise; monthly?: boolean }[];
   terms: string;
   schedule: ScheduleItem[];
   status: "draft" | "sent" | "accepted" | "declined";

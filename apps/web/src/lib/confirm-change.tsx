@@ -13,7 +13,7 @@ const LABEL: Record<string, string> = {
   valuePaise: "Value", amountPaise: "Amount", retainerPaise: "Monthly retainer", feePaise: "Fee", ratePaise: "Price", closeAt: "Close date", nextFollowUpAt: "Next follow-up", createdAt: "Enquiry date",
   dueAt: "Due", startAt: "Start", quoteUrl: "Drive link", driveUrl: "Drive link", rawUrl: "Raw file link", scriptUrl: "Script link", referenceUrl: "Reference link",
   calendarUrl: "Content calendar link", brandAssetsUrl: "Brand assets link", gstin: "GSTIN", remind: "Calendar reminder", photo: "Photographers", video: "Cinematographers",
-  photoCrew: "Photographer names", videoCrew: "Cinematographer names", person: "Doctor / person", lines: "Items", schedule: "Payment plan", contentOrder: "Column order",
+  photoCrew: "Photographer names", videoCrew: "Cinematographer names", person: "Doctor / person", lines: "Items", desc: "Description", monthly: "Billed every month", schedule: "Payment plan", contentOrder: "Column order",
   contentColumns: "Columns", url: "Link", category: "Business type", autoInvoice: "Automatic invoice", idType: "ID type", idNumber: "ID number", pan: "PAN", upiId: "UPI ID",
 };
 /** Written alongside another field, so not worth a line of their own. */

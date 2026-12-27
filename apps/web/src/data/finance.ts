@@ -2,14 +2,14 @@
  * Quotations, payment schedules and expenses: screen-first updates saved to the API (rolled back on failure),
  * and the derived "what's due" list that drives payment reminders.
  */
-import { addDays, DEFAULT_SAC, invoiceTotals, istDay, scheduleFrom, type Business, type Extra, type ScheduleItem } from "@pinnacle/shared";
+import { addDays, DEFAULT_SAC, formatFull, invoiceTotals, istDay, retainerFrom, scheduleFrom, toDmy, type Business, type Extra, type ScheduleItem } from "@pinnacle/shared";
 import { toast } from "@pinnacle/ui";
 import { api, save, type Confirmed } from "../lib/api";
 import { changesBetween, confirmChange } from "../lib/confirm-change";
 import { IS_DEMO } from "../lib/demo";
 import { ME_ID } from "./seed";
 import { useCrm } from "./store";
-import type { Deal, Expense, Invoice, Quote } from "./types";
+import type { Company, Deal, Expense, Invoice, Quote } from "./types";
 
 const set = useCrm.setState;
 const get = useCrm.getState;
@@ -62,14 +62,26 @@ export async function removeQuote(id: string) {
   return true;
 }
 
+/** What accepting a quotation with monthly items does to the client's Subscription, in words. */
+export function retainerNote(q: Quote): string | undefined {
+  const retainer = q.business === "marketing" ? retainerFrom(q.lines, istDay(new Date())) : undefined;
+  if (!retainer) return undefined;
+  const has = get().companies.find((c) => c.id === q.companyId)?.subscription?.retainerPaise;
+  return has
+    ? `They already have a retainer of ${formatFull(has)}, so their Subscription stays as it is. Change it there if this replaces it or adds to it.`
+    : `Their Subscription is set to ${formatFull(retainer.retainerPaise)} a month. The time before ${toDmy(retainer.renewalDate)} is billed from this quotation (quantity = months), so the next invoice is drafted that day.`;
+}
+
 /** Accepting confirms the booking: the API sets the deal's value, schedule and stage; this mirrors it. False if cancelled. */
 export async function acceptQuote(q: Quote) {
   const booking = get().deals.find((d) => d.id === q.dealId);
-  if (!(await confirmChange(`Quotation ${q.number}`, changesBetween(q, { status: "accepted" }), booking && `This confirms ${booking.title}: its value and payment schedule are set from this quotation.`))) return false;
+  if (!(await confirmChange(`Quotation ${q.number}`, changesBetween(q, { status: "accepted" }), [booking && `This confirms ${booking.title}: its value and payment schedule are set from this quotation.`, booking && retainerNote(q)].filter(Boolean).join(" ")))) return false;
   void updateQuote(q.id, { status: "accepted" }, true);
   if (!q.dealId) return true;
   const subtotal = invoiceTotals({ ...q, payments: [] }).subtotal;
+  const retainer = q.business === "marketing" ? retainerFrom(q.lines, istDay(new Date())) : undefined;
   if (IS_DEMO) {
+    if (retainer) set((s) => ({ companies: s.companies.map((c) => (c.id === q.companyId && !c.subscription?.retainerPaise ? { ...c, subscription: { ...c.subscription, ...retainer } } : c)) }));
     set((s) => ({ deals: s.deals.map((d) => (d.id === q.dealId ? { ...d, valuePaise: subtotal + extrasTotal(d), schedule: d.schedule?.some((m) => m.invoiceId) ? d.schedule : q.schedule } : d)) }));
     const deal = get().deals.find((d) => d.id === q.dealId);
     if (deal && deal.stage !== "won") get().moveDeal(deal.id, "won");
@@ -77,7 +89,8 @@ export async function acceptQuote(q: Quote) {
   }
   const deal = get().deals.find((d) => d.id === q.dealId);
   if (deal && deal.stage !== "won") get().moveDeal(deal.id, "won"); // shows the client and project straight away
-  // Pick up the value and schedule the API wrote.
+  // Pick up the value, schedule and retainer the API wrote.
+  if (retainer) setTimeout(() => void api<Company>(`/companies/${q.companyId}`).then((c) => set((s) => ({ companies: s.companies.map((x) => (x.id === c.id ? c : x)) })), () => {}), 1500);
   setTimeout(() => void api<Deal>(`/deals/${q.dealId}`).then((d) => set((s) => ({ deals: s.deals.map((x) => (x.id === d.id ? d : x)) })), () => {}), 1500);
   return true;
 }
@@ -146,7 +159,9 @@ export function paymentsDue(deals: Deal[], invoices: Invoice[]): DuePayment[] {
       }),
     )
     .filter((x) => x.state === "due" || x.state === "overdue" || ((x.state === "invoiced" || x.state === "part paid") && !!x.item.dueDate && x.item.dueDate <= addDays(istDay(new Date()), 7)))
-    .sort((a, b) => (a.item.dueDate ?? "").localeCompare(b.item.dueDate ?? ""));
+    .sort((a, b) => (a.item.dueDate ?? "").localeCompare(b.item.dueDate ?? ""))
+    // One invoice can bill several stages: its balance is owed once.
+    .filter((x, i, all) => !x.item.invoiceId || all.findIndex((y) => y.item.invoiceId === x.item.invoiceId) === i);
 }
 
 /** A WhatsApp chat with the client, the reminder already typed (they still press send). */

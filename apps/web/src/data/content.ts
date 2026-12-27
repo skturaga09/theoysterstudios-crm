@@ -21,6 +21,8 @@ export type ContentItem = {
   postNo?: string;
   editorId?: string;
   assignedAt?: string;
+  /** When it was marked uploaded (since December 2026). */
+  publishedAt?: string;
   deadline?: string;
   rawUrl?: string;
   scriptUrl?: string;

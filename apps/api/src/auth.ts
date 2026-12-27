@@ -1,7 +1,7 @@
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { ObjectId, type Db } from "mongodb";
-import type { Role } from "@pinnacle/shared";
+import type { PayType, Role } from "@pinnacle/shared";
 
 export type Claims = { email?: string; email_verified?: boolean; name?: string; picture?: string };
 export type Verify = (idToken: string) => Promise<Claims>;
@@ -25,6 +25,9 @@ export type Member = {
   addedAt: string;
   lastSignInAt?: string;
   photoURL?: string;
+  /** How they're paid, set by an admin; a freelancer is linked to their entry in the freelancers list. */
+  pay?: PayType;
+  freelancerId?: string;
 };
 
 /**

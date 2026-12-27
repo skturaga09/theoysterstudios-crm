@@ -5,7 +5,8 @@ import { Copy, Lock, Trash2, UserPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
-import { useMe } from "../../data/store";
+import { loadPeople, useFreelancers, usePeople } from "../../data/people";
+import { useCrm, useMe } from "../../data/store";
 import type { SessionMember as Member } from "../../lib/session";
 import { SettingsHeader } from "./layout";
 import { changesBetween, confirmChange } from "../../lib/confirm-change";
@@ -71,7 +72,7 @@ export function TeamRoute() {
             {[...members]
               .sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id) || a.name.localeCompare(b.name))
               .map((m) => (
-                <MemberRow key={m.id} m={m} isMe={m.id === me.id} canEdit={isAdmin} lastAdmin={m.role === "admin" && admins === 1} onChange={reload} />
+                <MemberRow key={m.id} m={m} members={members} isMe={m.id === me.id} canEdit={isAdmin} lastAdmin={m.role === "admin" && admins === 1} onChange={reload} />
               ))}
           </AnimatePresence>
         </ul>
@@ -92,10 +93,38 @@ export function TeamRoute() {
   );
 }
 
+/** One control for how someone is paid: a salary, one entry in the freelancers list ("f:id", or "f:new" to add one), or not here. */
+function PaySelect({ value, onChange, members, me, label, ...rest }: { value: string; onChange: (v: string) => void; members: Member[]; me?: string; label: string; id?: string }) {
+  const freelancers = useFreelancers().filter((f) => !f.employee);
+  return (
+    <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} {...rest}>
+      <option value="" disabled>How are they paid?</option>
+      <option value="salary">Monthly salary</option>
+      <option value="none">Not paid through the CRM</option>
+      <optgroup label="Freelancer">
+        <option value="f:new">Freelancer · new entry</option>
+        {freelancers.map((f) => {
+          const taken = members.find((m) => m.freelancerId === f.id && m.id !== me);
+          return <option key={f.id} value={`f:${f.id}`} disabled={!!taken}>Freelancer · {f.name}{taken ? ` (${taken.name}'s login)` : ""}</option>;
+        })}
+      </optgroup>
+    </Select>
+  );
+}
+const payValue = (m: Member) => (m.pay === "freelancer" ? `f:${m.freelancerId}` : (m.pay ?? ""));
+const payBody = (v: string) => (v.startsWith("f:") ? { pay: "freelancer" as const, ...(v !== "f:new" && { freelancerId: v.slice(2) }) } : { pay: v as "salary" | "none" });
+const payText = (v: string) => (v === "" ? "not chosen" : v === "salary" ? "Monthly salary" : v === "none" ? "Not paid through the CRM" : v === "f:new" ? "Freelancer (new entry)" : `Freelancer (${usePeople.getState().freelancers.find((f) => f.id === v.slice(2))?.name ?? "their entry"})`);
+/** Everything that shows people picks up the change (and any new freelancer entry). */
+const refreshPeople = () => {
+  void loadPeople(true);
+  void api<Member[]>("/members").then((members) => useCrm.setState({ members }), () => {});
+};
+
 function AddMember({ members, onChange }: { members: Member[]; onChange: () => void }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("crew");
+  const [pay, setPay] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -106,14 +135,17 @@ function AddMember({ members, onChange }: { members: Member[]; onChange: () => v
         const addr = email.trim().toLowerCase();
         if (!EMAIL_RE.test(addr)) return setError("Enter a full Google or Gmail address, like name@gmail.com.");
         if (members.some((m) => m.email.toLowerCase() === addr)) return setError(`${addr} already has access.`);
+        if (!pay) return setError("Choose how they're paid.");
         setBusy(true);
         try {
-          const m = await api<Member>("/members", { method: "POST", body: { email: addr, name: name.trim() || undefined, role } });
+          const m = await api<Member>("/members", { method: "POST", body: { email: addr, name: name.trim() || undefined, role, ...payBody(pay) } });
           toast(`Added ${m.name} · share the sign-in link with them`);
           setEmail("");
           setName("");
           setRole("crew");
+          setPay("");
           setError(undefined);
+          refreshPeople();
           onChange();
         } catch (err) {
           setError((err as Error).message);
@@ -127,7 +159,7 @@ function AddMember({ members, onChange }: { members: Member[]; onChange: () => v
       <h2 id="add-h" className="m-0 mb-4 flex items-center gap-2 fs-14 font-medium">
         <UserPlus size={16} strokeWidth={1.5} /> Add a person
       </h2>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_150px_auto] md:items-end">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <span className="fs-12.5 font-medium">Google or Gmail address</span>
           <Input
@@ -152,7 +184,11 @@ function AddMember({ members, onChange }: { members: Member[]; onChange: () => v
             {(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
           </Select>
         </label>
-        <Button type="submit" variant="ink" disabled={busy}>{busy ? "Adding…" : "Add person"}</Button>
+        <label className="flex flex-col gap-1.5">
+          <span className="fs-12.5 font-medium">How are they paid?</span>
+          <PaySelect id="member-pay" label="How are they paid?" value={pay} onChange={(v) => { setPay(v); setError(undefined); }} members={members} />
+        </label>
+        <Button type="submit" variant="ink" disabled={busy} className="md:justify-self-start">{busy ? "Adding…" : "Add person"}</Button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="t-meta text-ink-2">They sign in with Google at {SIGN_IN_URL.replace(/^https?:\/\//, "")}.</span>
@@ -163,7 +199,7 @@ function AddMember({ members, onChange }: { members: Member[]; onChange: () => v
   );
 }
 
-function MemberRow({ m, isMe, canEdit, lastAdmin, onChange }: { m: Member; isMe: boolean; canEdit: boolean; lastAdmin: boolean; onChange: () => void }) {
+function MemberRow({ m, members, isMe, canEdit, lastAdmin, onChange }: { m: Member; members: Member[]; isMe: boolean; canEdit: boolean; lastAdmin: boolean; onChange: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const lockReason = isMe ? "You can't remove yourself." : lastAdmin ? "The last admin can't be removed." : undefined;
 
@@ -184,10 +220,30 @@ function MemberRow({ m, isMe, canEdit, lastAdmin, onChange }: { m: Member; isMe:
             {m.status === "invited" ? <Pill tone="new">Invited</Pill> : null}
           </div>
           <div className="mt-0.5 font-mono fs-11.5 text-ink-3">{m.email}</div>
+          <div className="mt-0.5 fs-11.5 text-ink-3">{m.status === "invited" ? `Added ${fmtDate(m.addedAt).replace(/^\w+ /, "")}` : m.lastSignInAt ? `Signed in ${fmtAgo(m.lastSignInAt)}` : "Never signed in"}</div>
         </div>
-        <div className="hidden w-[150px] font-mono fs-11 text-ink-3 md:block">
-          {m.status === "invited" ? `Added ${fmtDate(m.addedAt).replace(/^\w+ /, "")}` : m.lastSignInAt ? `Signed in ${fmtAgo(m.lastSignInAt)}` : "Never signed in"}
-        </div>
+        {canEdit && (
+          <div className="w-[200px]">
+            <PaySelect
+              label={`How ${m.name} is paid`}
+              value={payValue(m)}
+              members={members}
+              me={m.id}
+              onChange={async (v) => {
+                const note = v === "salary" ? "They're listed under Team & freelancers → Salaries." : "They leave the Salaries list. Salaries already paid stay in Expenses.";
+                if (!(await confirmChange(m.name, [{ label: "How they're paid", from: payText(payValue(m)), to: payText(v) }], note))) return;
+                try {
+                  await api(`/members/${m.id}`, { method: "PATCH", body: payBody(v), confirmed: "asked" });
+                  toast("Saved");
+                  refreshPeople();
+                } catch (err) {
+                  toast(`Couldn't save: ${(err as Error).message}`);
+                }
+                onChange();
+              }}
+            />
+          </div>
+        )}
         <div className="w-[140px]">
           {canEdit ? (
             <Select
@@ -250,7 +306,7 @@ function MemberRow({ m, isMe, canEdit, lastAdmin, onChange }: { m: Member; isMe:
                 onClick={async () => {
                   try {
                     await api(`/members/${m.id}`, { method: "DELETE", confirmed: "asked" });
-                    const restore = () => void api("/members", { method: "POST", body: { email: m.email, name: m.name, role: m.role } }).then(onChange, (err: Error) => toast(`Couldn't undo: ${err.message}`));
+                    const restore = () => void api("/members", { method: "POST", body: { email: m.email, name: m.name, role: m.role, ...(m.pay && payBody(payValue(m))) } }).then(onChange, (err: Error) => toast(`Couldn't undo: ${err.message}`));
                     toast(`Removed ${m.name}`, { action: { label: "Undo", onClick: restore } });
                   } catch (err) {
                     toast(`Couldn't remove: ${(err as Error).message}`);

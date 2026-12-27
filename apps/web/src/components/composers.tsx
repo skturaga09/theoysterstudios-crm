@@ -1,4 +1,4 @@
-import { APPROVAL_LABEL, APPROVALS, istDay, PRIORITIES, PRIORITY_LABEL, TASK_STATUS_LABEL, TASK_STATUSES, type Approval, type Priority, type TaskStatus, parseRupees, unbilledLines, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn } from "@pinnacle/shared";
+import { APPROVAL_LABEL, APPROVALS, istDay, PRIORITIES, PRIORITY_LABEL, TASK_STATUS_LABEL, TASK_STATUSES, type Approval, type Priority, type TaskStatus, parseRupees, unbilledLines, ROLE_LABEL, roleOf, BUSINESS_LABEL, BUSINESSES, CHANNEL_LABEL, CHANNELS, formatCompact, formatFull, gstState, invoiceTotals, rupees, type Business, type Channel, type Stage, SERVICES, stageIn, toDmy, type ScheduleItem } from "@pinnacle/shared";
 import { Checkbox, cn, Segmented, Button, Input, Select, Sheet, Textarea, toast } from "@pinnacle/ui";
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -6,7 +6,7 @@ import { useNavigate } from "react-router";
 import { Link } from "react-router";
 import { ME_ID } from "../data/seed";
 import { AmountInput } from "./amount-input";
-import { createQuote } from "../data/finance";
+import { createQuote, sacFor } from "../data/finance";
 import { assignable, canEditNow, leadOwners, defaultBusiness, defaultOwnerId, useAccess, useCrm, useCanAssign, useMe } from "../data/store";
 import type { Company, Contact, Deal, Invoice, Task } from "../data/types";
 import { api, save } from "../lib/api";
@@ -579,6 +579,8 @@ type LineDraft = { desc: string; sac: string; qty: string; rate: string };
 const blankLine = (): LineDraft => ({ desc: "", sac: DEFAULT_SAC, qty: "1", rate: "" });
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(/,/g, "")));
 
+/** A payment in a deal's plan with no invoice yet. */
+const unbilled = (m: ScheduleItem) => !m.invoiceId && m.amountPaise > 0;
 const istDate = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoiceId?: string; onDone: () => void }) {
@@ -595,7 +597,9 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
   // Opened from a lead or project: everything on it that hasn't been invoiced yet. A client on a monthly retainer
   // is billed for it from Subscription, so once they've taken additional services only those are filled in.
   const monthly = fromDeal?.business === "marketing" && !!fromDeal.extras?.length && !!s.companies.find((c) => c.id === fromDeal.companyId)?.subscription?.retainerPaise;
-  const [toBill] = useState(() => (fromDeal ? unbilledLines(fromDeal, s.invoices.filter((i) => i.dealId === fromDeal.id), monthly) : []));
+  // With payments still to invoice in its plan, the booking is billed by choosing one of those, not from here.
+  const planned = !!fromDeal?.schedule?.some(unbilled);
+  const [toBill] = useState(() => (fromDeal ? unbilledLines(fromDeal, s.invoices.filter((i) => i.dealId === fromDeal.id), monthly || planned) : []));
   const [lines, setLines] = useState<LineDraft[]>(() =>
     editing
       ? editing.lines.map((l) => ({ desc: l.desc, sac: l.sac, qty: String(l.qty), rate: String(l.ratePaise / 100) }))
@@ -605,6 +609,23 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
           : [blankLine()]
         : [blankLine()],
   );
+  // Which payments in the plan it's for: those are marked invoiced, so nobody bills them again.
+  const [stageIds, setStageIds] = useState<string[]>([]);
+  const [offPlan, setOffPlan] = useState(false);
+  const [startLines] = useState(lines);
+  const [filled, setFilled] = useState(lines); // what the form last filled in; typed items are never replaced
+  const stages = editing || !companyId ? [] : s.deals.filter((d) => d.companyId === companyId && d.stage !== "lost" && (!deal || d.id === deal)).flatMap((d) => (d.schedule ?? []).filter(unbilled).map((m) => ({ d, m })));
+  const clearStages = () => { setStageIds([]); setOffPlan(false); };
+  const fill = (next: LineDraft[]) => { if (JSON.stringify(lines) === JSON.stringify(filled)) { setLines(next); setFilled(next); } };
+  const pickStage = (d: Deal, id: string, on: boolean) => {
+    const ids = on ? [...stageIds, id] : stageIds.filter((x) => x !== id);
+    const chosen = (d.schedule ?? []).filter((m) => ids.includes(m.id));
+    setDeal(d.id);
+    setStageIds(ids);
+    setOffPlan(false);
+    if (chosen[0]) setDue(chosen[0].dueDate && chosen[0].dueDate > issued ? chosen[0].dueDate : issued);
+    fill(chosen.length ? chosen.map((m) => ({ desc: `${m.label} — ${d.service || d.title}`, sac: sacFor(d.business), qty: "1", rate: String(m.amountPaise / 100) })) : startLines);
+  };
   const [supplyChoice, setSupplyChoice] = useState<"intra" | "inter" | undefined>(editing?.supply);
   const [kind, setKind] = useState<"tax" | "cash">(editing?.kind ?? "tax");
   const cash = kind === "cash";
@@ -628,6 +649,7 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
         if (busy) return;
         if (!ws.legalName || (!cash && !ws.gstin)) return setError("Add the studio's legal name and GSTIN in Settings → Workspace first.");
         if (!co) return setError("Choose the company you're billing.");
+        if (stages.length && !stageIds.length && !offPlan) return setError("Choose which payment this invoice is for.");
         const bad = parsed.findIndex((l) => !l.desc || !/^\d{4,8}$/.test(l.sac) || !(l.qty > 0) || !(l.ratePaise >= 0));
         if (bad >= 0) return setError(`Line ${bad + 1}: add a description, a 4–8 digit SAC code, a quantity above 0 and a rate in rupees.`);
         if (t.subtotal <= 0) return setError("The invoice total must be more than ₹0.");
@@ -655,9 +677,13 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
               dueAt: `${due}T00:00:00+05:30`,
               supply,
               lines: parsed,
+              ...(stageIds.length && { stageIds }),
             },
           });
-          useCrm.setState((x) => ({ invoices: [inv, ...x.invoices] }));
+          useCrm.setState((x) => ({
+            invoices: [inv, ...x.invoices],
+            deals: x.deals.map((d) => (stageIds.length && d.id === deal ? { ...d, schedule: d.schedule?.map((m) => (stageIds.includes(m.id) ? { ...m, invoiceId: inv.id } : m)) } : d)),
+          }));
           s.addActivity({ type: "invoice", dealId: inv.dealId, companyId: inv.companyId, text: `raised ${inv.number} · ${formatFull(t.total)}` });
           toast(`Created ${inv.number} as a draft · ${formatFull(t.total)}`);
           onDone();
@@ -682,7 +708,7 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
         value={companyId}
         locked={!!editing}
         autoFocus={!fromDeal && !editing}
-        onChange={(id) => { setCompanyId(id); setDeal(""); setSupplyChoice(undefined); }}
+        onChange={(id) => { setCompanyId(id); setDeal(""); clearStages(); setSupplyChoice(undefined); }}
         hint={
           co
             ? [co.gstin ? `GSTIN ${co.gstin}` : "No GSTIN on file — billed as unregistered.", !co.address && "No billing address yet — add it on the company."].filter(Boolean).join(" ")
@@ -690,11 +716,28 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
         }
       />
       <Field label="Deal" hint="Optional. Links the invoice to the deal's page.">
-        <Select value={deal} onChange={(e) => setDeal(e.target.value)} disabled={!co}>
+        <Select value={deal} onChange={(e) => { setDeal(e.target.value); clearStages(); }} disabled={!co}>
           <option value="">None</option>
           {s.deals.filter((d) => d.companyId === companyId).map((d) => <option key={d.id} value={d.id}>{d.title} · {stageIn(s.pipelines, d.business, d.stage).label}</option>)}
         </Select>
       </Field>
+      {stages.length > 0 && (
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-1.5 fs-12.5 font-medium">Which payment is this for?</legend>
+          {stages.map(({ d, m }) => (
+            <div key={`${d.id}-${m.id}`} className="flex items-center gap-2.5 t-dense">
+              <Checkbox checked={d.id === deal && stageIds.includes(m.id)} onCheckedChange={(on) => pickStage(d, m.id, on)} label={`${m.label}, ${formatFull(m.amountPaise)}`} />
+              <span className="min-w-0 flex-1 truncate">{m.label}<span className="text-ink-3">{deal ? "" : ` · ${d.title}`}{m.dueDate ? ` · due ${toDmy(m.dueDate)}` : ""}</span></span>
+              <span className="font-mono fs-12">{formatFull(m.amountPaise)}</span>
+            </div>
+          ))}
+          <div className="flex items-center gap-2.5 t-dense">
+            <Checkbox checked={offPlan} onCheckedChange={(on) => { setOffPlan(on); setStageIds([]); if (on) fill(startLines); }} label="Something else, not in the payment plan" />
+            <span>Something else, not in the payment plan</span>
+          </div>
+          <span className="fs-11.5 text-ink-3">The payments you tick are marked as invoiced, so they can't be billed twice. Amounts are before GST.</span>
+        </fieldset>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Issue date">
           <Input type="date" value={issued} disabled={!!editing} title={editing ? "The number belongs to this date's financial year" : undefined} onChange={(e) => setIssued(e.target.value)} className="font-mono" />
@@ -706,7 +749,7 @@ function NewInvoiceForm({ dealId, invoiceId, onDone }: { dealId?: string; invoic
 
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1.5 fs-12.5 font-medium">Items</legend>
-        {fromDeal && !editing && (
+        {fromDeal && !editing && (!stages.length || (offPlan && toBill.length > 0)) && (
           <p className="t-meta m-0 text-ink-3">
             {!toBill.length ? "Everything on this project is already on an invoice. Add an item for anything more." : `What's left to invoice for ${fromDeal.title}, before GST.`}
             {monthly && " The monthly retainer is invoiced from Subscription."}

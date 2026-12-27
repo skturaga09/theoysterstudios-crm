@@ -3,7 +3,7 @@
  * web bundle doesn't ship zod until forms need it (M1+).
  */
 import { z } from "zod";
-import { ACCOUNT_STATUSES, CLIENT_CATEGORIES, COLUMN_TYPES, CONTENT_STATUSES, CONTENT_TYPES, NOTE_COLORS, PAYMENT_STATUSES, APPROVALS, EXPENSE_CATEGORIES, BUSINESSES, CHANNELS, DELIVERABLE_STATUSES, HEALTHS, LEAD_STATUSES, NOTIFICATION_KINDS, PRIORITIES, PROJECT_STATUSES, ROLES, TASK_STATUSES } from "./domain";
+import { ACCOUNT_STATUSES, CLIENT_CATEGORIES, COLUMN_TYPES, CONTENT_STATUSES, CONTENT_TYPES, NOTE_COLORS, PAYMENT_STATUSES, APPROVALS, EXPENSE_CATEGORIES, BUSINESSES, CHANNELS, DELIVERABLE_STATUSES, HEALTHS, LEAD_STATUSES, NOTIFICATION_KINDS, PAY_TYPES, PRIORITIES, PROJECT_STATUSES, ROLES, TASK_STATUSES } from "./domain";
 import { gstState, GSTIN_RE } from "./gst";
 
 /** A stage id from the deal's business pipeline (checked against it by the API). */
@@ -19,6 +19,8 @@ export const BusinessSchema = z.enum(BUSINESSES);
  */
 export const MemberStatusSchema = z.enum(["invited", "active", "removed"]);
 
+/** How they're paid; as a freelancer, their entry in the freelancers list (left out = make one). */
+const payFields = { pay: z.enum(PAY_TYPES).optional(), freelancerId: z.string().trim().min(1).max(64).optional() };
 export const AddMemberSchema = z.object({
   email: z
     .string()
@@ -27,10 +29,11 @@ export const AddMemberSchema = z.object({
     .pipe(z.email({ message: "Enter a valid Google or Gmail address" })),
   name: z.string().trim().min(1).max(80).optional(),
   role: RoleSchema.default("crew"),
+  ...payFields,
 });
 export type AddMemberInput = z.infer<typeof AddMemberSchema>;
 
-export const UpdateMemberSchema = z.object({ role: RoleSchema });
+export const UpdateMemberSchema = z.object({ role: RoleSchema.optional(), ...payFields }).refine((m) => m.role || m.pay, "Nothing to change");
 
 export const NotificationPreferencesSchema = z.object({
   app: z.object(Object.fromEntries(NOTIFICATION_KINDS.map((kind) => [kind, z.boolean()])) as Record<(typeof NOTIFICATION_KINDS)[number], z.ZodBoolean>),
@@ -199,6 +202,8 @@ export const CreateInvoiceSchema = z.object({
     .array(z.object({ desc: z.string().trim().min(1).max(240), sac: z.string().trim().regex(/^\d{4,8}$/), qty: z.number().positive(), ratePaise: paise }))
     .min(1)
     .max(100),
+  /** The stages of the deal's payment plan this invoice bills; they're marked invoiced, so nobody bills them again. */
+  stageIds: z.array(id).max(36).optional(),
 });
 /** A draft can change everything except who it's for and when it was issued (its number belongs to that year). */
 export const UpdateDraftInvoiceSchema = patchOf(CreateInvoiceSchema.pick({ dealId: true, dueAt: true, supply: true, lines: true }));
@@ -447,7 +452,8 @@ export const ExtraSchema = z.object({ id: smallId, name: z.string().trim().min(1
 export const ExtrasSchema = z.object({ extras: z.array(ExtraSchema).max(50) });
 export const ScheduleSchema = z.object({ schedule: z.array(ScheduleItemSchema).max(36) });
 
-const quoteLine = z.object({ desc: z.string().trim().min(1).max(400), sac: z.string().trim().regex(/^\d{4,8}$/), qty: z.number().positive(), ratePaise: money });
+/** `monthly`: a retainer. Its quantity is the months this quotation bills; accepting sets the client's Subscription after those. */
+const quoteLine = z.object({ desc: z.string().trim().min(1).max(400), sac: z.string().trim().regex(/^\d{4,8}$/), qty: z.number().positive(), ratePaise: money, monthly: z.boolean().optional() });
 export const CreateQuoteSchema = z.object({
   companyId: id,
   dealId: id.optional(),

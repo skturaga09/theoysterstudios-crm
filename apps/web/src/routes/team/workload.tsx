@@ -1,11 +1,13 @@
-import { fmtDate, istDay, ROLE_LABEL, roleOf, TASK_STATUS_LABEL } from "@pinnacle/shared";
+import { fmtDate, istDay, ROLE_LABEL, roleOf, TASK_STATUS_LABEL, type ContentStatus } from "@pinnacle/shared";
 import { Avatar, cn, Pill, Segmented, type PillTone } from "@pinnacle/ui";
 import { usePref } from "../../lib/hooks";
 import { motion } from "motion/react";
+import { useEffect } from "react";
 import { Link } from "react-router";
 import { tile } from "../../components/bento";
 import { PageHeader } from "../../components/page-header";
 import { ME_ID } from "../../data/seed";
+import { refreshContent, useContent, useContentItems } from "../../data/content";
 import { useCrm } from "../../data/store";
 import type { Member, Task } from "../../data/types";
 
@@ -17,13 +19,18 @@ const LOAD: Record<Load, { label: string; tone: PillTone }> = {
   available: { label: "Available", tone: "ok" },
 };
 const statusOf = (t: Task) => (t.done ? "done" : (t.status ?? "todo"));
+/** Anything given to someone: a task, or a video on Post production (editors' work is given out there). */
+type Work = { id: string; title: string; label: string; due?: string; state: "todo" | "in_progress" | "review" | "pending" | "done"; doneAt?: string; projectId?: string };
+const VIDEO_STATE: Record<ContentStatus, Work["state"]> = { planning: "todo", shooting: "todo", editing: "in_progress", correction: "in_progress", approval: "review", ready: "todo", published: "done" };
 
 /**
- * Who is working on what: each person's work in progress (what each editor is editing right now), their open,
+ * Who is working on what, across tasks and Post production videos: each person's work in progress (what each editor is editing right now), their open,
  * overdue, waiting and finished tasks, the projects they're on, and whether they can take on more.
  */
 export function Workload({ header = true }: { header?: boolean }) {
   const s = useCrm();
+  const videos = useContentItems().filter((c) => c.postNo);
+  useEffect(() => void (useContent.getState().loaded && refreshContent()), []);
   const [role, setRole] = usePref<string>("workload.role", "all");
   const today = istDay(new Date().toISOString());
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
@@ -31,16 +38,20 @@ export function Workload({ header = true }: { header?: boolean }) {
   const where = (t: Task) => {
     const p = s.projects.find((x) => x.id === t.projectId);
     const c = s.companies.find((x) => x.id === (t.companyId ?? p?.companyId));
-    return { p, label: [c?.name, p?.name].filter(Boolean).join(" · ") || "Internal" };
+    return [c?.name, p?.name].filter(Boolean).join(" · ") || "Internal";
   };
+  const work = (id: string): Work[] => [
+    ...s.tasks.filter((t) => t.assigneeId === id).map((t) => ({ id: t.id, title: t.title, label: where(t), due: istDay(t.dueAt), state: statusOf(t), doneAt: t.doneAt, projectId: t.projectId })),
+    ...videos.filter((c) => c.editorId === id).map((c) => ({ id: c.id, title: c.title, label: `${s.companies.find((x) => x.id === c.companyId)?.name ?? "Client"} · ${c.postNo}`, due: c.deadline, state: VIDEO_STATE[c.status], doneAt: c.publishedAt })),
+  ];
   const people = s.members.filter((m) => role === "all" || roleOf(m.role) === role).map((m) => {
-    const mine = s.tasks.filter((t) => t.assigneeId === m.id);
-    const open = mine.filter((t) => !t.done);
+    const mine = work(m.id);
+    const open = mine.filter((t) => t.state !== "done").sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
     const first = m.name.split(" ")[0]!.toLowerCase();
     // On a function today: manager or crew of a project with a function today, or named on that function's crew.
     const shoot = live.find((p) => p.events.some((e) => e.date === today && (p.managerId === m.id || p.crew.some((c) => c.memberId === m.id) || [...(e.photoCrew ?? []), ...(e.videoCrew ?? [])].some((n) => n.toLowerCase() === first))));
-    const doing = open.filter((t) => statusOf(t) === "in_progress");
-    const overdue = open.filter((t) => istDay(t.dueAt) < today);
+    const doing = open.filter((t) => t.state === "in_progress");
+    const overdue = open.filter((t) => t.due && t.due < today);
     const load: Load = shoot ? "function" : overdue.length > 2 || open.length > 10 ? "overloaded" : doing.length ? "busy" : "available";
     return {
       m,
@@ -49,9 +60,9 @@ export function Workload({ header = true }: { header?: boolean }) {
       doing,
       open,
       overdue,
-      review: open.filter((t) => statusOf(t) === "review"),
-      pending: open.filter((t) => statusOf(t) === "pending"),
-      done: mine.filter((t) => t.done && t.doneAt && t.doneAt >= weekAgo),
+      review: open.filter((t) => t.state === "review"),
+      pending: open.filter((t) => t.state === "pending"),
+      done: mine.filter((t) => t.state === "done" && t.doneAt && t.doneAt >= weekAgo),
       projects: live.filter((p) => p.managerId === m.id || p.crew.some((c) => c.memberId === m.id) || open.some((t) => t.projectId === p.id)),
     };
   });
@@ -79,13 +90,14 @@ export function Workload({ header = true }: { header?: boolean }) {
         options={[{ value: "all", label: "Everyone" }, ...[...new Set(s.members.map((m) => roleOf(m.role)))].map((r) => ({ value: r as string, label: ROLE_LABEL[r] }))]}
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-        {people.map((x, i) => <PersonCard key={x.m.id} x={x} i={i} where={where} />)}
+        {people.map((x, i) => <PersonCard key={x.m.id} x={x} i={i} />)}
       </div>
+      <p className="t-meta m-0 text-ink-3">Counts tasks, and the videos given to editors in Post production.</p>
     </div>
   );
 }
 
-function PersonCard({ x, i, where }: { x: { m: Member; load: Load; shoot?: { id: string; name: string }; doing: Task[]; open: Task[]; overdue: Task[]; review: Task[]; pending: Task[]; done: Task[]; projects: { id: string; name: string }[] }; i: number; where: (t: Task) => { label: string } }) {
+function PersonCard({ x, i }: { x: { m: Member; load: Load; shoot?: { id: string; name: string }; doing: Work[]; open: Work[]; overdue: Work[]; review: Work[]; pending: Work[]; done: Work[]; projects: { id: string; name: string }[] }; i: number }) {
   const stat = (label: string, n: number, tone?: string) => (
     <div className="rounded-[12px] bg-sunken px-2.5 py-2">
       <p className={cn("m-0 font-serif fs-22 leading-none tnum", n && tone)}>{n}</p>
@@ -113,13 +125,13 @@ function PersonCard({ x, i, where }: { x: { m: Member; load: Load; shoot?: { id:
                 <span className="size-1.5 shrink-0 translate-y-[-1px] rounded-full bg-signal motion-safe:animate-pulse" />
                 <span className="min-w-0 flex-1">
                   <span className="t-dense block truncate font-medium">{t.title}</span>
-                  <span className="block truncate fs-11.5 text-ink-3">{where(t).label} · due {fmtDate(t.dueAt)}</span>
+                  <span className="block truncate fs-11.5 text-ink-3">{t.label}{t.due ? ` · due ${fmtDate(t.due)}` : ""}</span>
                 </span>
               </li>
             ))}
           </ul>
         ) : (
-          !x.shoot && <p className="t-meta m-0 text-ink-3">Nothing marked In progress{x.open.length ? ` · next: ${x.open.sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0]!.title}` : ""}</p>
+          !x.shoot && <p className="t-meta m-0 text-ink-3">Nothing marked In progress{x.open.length ? ` · next: ${x.open[0]!.title}` : ""}</p>
         )}
       </div>
 

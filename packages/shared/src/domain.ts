@@ -245,6 +245,10 @@ export const DEFAULT_TEMPLATES: Templates = {
   },
 };
 
+/** How a CRM user is paid. Unset until an admin chooses: they stay in Salaries meanwhile. */
+export const PAY_TYPES = ["salary", "freelancer", "none"] as const;
+export type PayType = (typeof PAY_TYPES)[number];
+
 /* ---------- Finance: packages, payment plans, expenses ---------- */
 /** SAC codes per business: photography & videography services; advertising services. Confirm with the CA. */
 export const DEFAULT_SAC: Record<Business, string> = { photography: "998383", marketing: "998361" };
